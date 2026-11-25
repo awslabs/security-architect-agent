@@ -1,0 +1,196 @@
+########################################################################
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
+########################################################################
+AWSTemplateFormatVersion: 2010-09-09
+Description:
+  This template creates the GuardDuty delivery KMS key - 'guardduty_org' solution in the repo,
+  https://github.com/aws-samples/aws-security-reference-architecture-examples (sra-1ssgnse4k)
+
+Metadata:
+  SRA:
+    Version: 1.1
+    Order: 4
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label:
+          default: General Properties
+        Parameters:
+          - pSRASolutionName
+          - pSRASecretsKeyAliasArn
+
+      - Label:
+          default: KMS Key Properties
+        Parameters:
+          - pGuardDutyOrgDeliveryKeyAlias
+          - pManagementAccountId
+          - pLogArchiveAccountId
+
+    ParameterLabels:
+      pGuardDutyOrgDeliveryKeyAlias:
+        default: GuardDuty Delivery KMS Key Alias
+      pManagementAccountId:
+        default: Organization Management Account ID
+      pLogArchiveAccountId:
+        default: Log Archive Account ID
+      pSRASecretsKeyAliasArn:
+        default: (Optional) SRA Secrets Manager KMS Key Alias ARN
+      pSRASolutionName:
+        default: SRA Solution Name
+
+Parameters:
+  pGuardDutyOrgDeliveryKeyAlias:
+    Default: sra-guardduty-org-delivery-key
+    Description: GuardDuty Delivery KMS Key Alias
+    Type: String
+  pLogArchiveAccountId:
+    AllowedPattern: ^([\w.-]{1,900})$|^(\/[\w.-]{1,900})*[\w.-]{1,900}$
+    ConstraintDescription:
+      Must be alphanumeric or special characters [., _, -]. In addition, the slash character ( / ) used to delineate hierarchies in parameter names.
+    Description: AWS Account ID of the Control Tower Log Archive account.
+    Type: String
+  pManagementAccountId:
+    AllowedPattern: '^\d{12}$'
+    ConstraintDescription: Must be 12 digits
+    Description: Management Account ID
+    Type: String
+  pSRASecretsKeyAliasArn:
+    AllowedPattern: '^$|^arn:(aws[a-zA-Z-]*)?:kms:[a-z0-9-]+:\d{12}:alias\/[a-zA-Z0-9/_-]+$'
+    ConstraintDescription: 'Key Alias ARN example:  arn:aws:kms:us-east-2:111122223333:alias/ExampleAlias'
+    Description: (Optional) SRA Secrets Manager KMS Key Alias ARN
+    Type: String
+  pSRASolutionName:
+    AllowedValues: [sra-guardduty-org]
+    Default: sra-guardduty-org
+    Description: The SRA solution name. The default value is the folder name of the solution
+    Type: String
+
+Conditions:
+  cCreateSecret: !Not [!Equals [!Ref pSRASecretsKeyAliasArn, '']]
+
+Resources:
+  rGuardDutyDeliveryKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: SRA GuardDuty Delivery Key
+      EnableKeyRotation: True
+      KeyPolicy:
+        Version: 2012-10-17
+        Id: !Ref pGuardDutyOrgDeliveryKeyAlias
+        Statement:
+          - Sid: Enable IAM User Permissions
+            Effect: Allow
+            Action: 'kms:*'
+            Resource: '*'
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+
+          - Sid: Allow GuardDuty to encrypt logs
+            Effect: Allow
+            Action: kms:GenerateDataKey
+            Resource: '*'
+            Principal:
+              Service:
+                - guardduty.amazonaws.com
+                - guardduty.af-south-1.amazonaws.com
+                - guardduty.ap-east-1.amazonaws.com
+                - guardduty.ap-south-2.amazonaws.com
+                - guardduty.ap-southeast-3.amazonaws.com
+                - guardduty.ap-southeast-4.amazonaws.com
+                - guardduty.ca-west-1.amazonaws.com
+                - guardduty.eu-south-1.amazonaws.com
+                - guardduty.eu-south-2.amazonaws.com
+                - guardduty.eu-central-2.amazonaws.com
+                - guardduty.me-south-1.amazonaws.com
+                - guardduty.me-central-1.amazonaws.com
+                - guardduty.il-central-1.amazonaws.com
+            # Scope the GuardDuty service principal to the delegated-admin (this) account so
+            # GuardDuty running in any other account cannot use this CMK to satisfy the paired
+            # bucket policy's DenyIncorrectEncryptionHeader statement. This stack is deployed
+            # into the delegated-admin (Audit) account, so ${AWS::AccountId} == delegated admin.
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Sub ${AWS::AccountId}
+              ArnLike:
+                aws:SourceArn: !Sub arn:${AWS::Partition}:guardduty:*:${AWS::AccountId}:detector/*
+
+          - Sid: Allow alias creation during setup
+            Effect: Allow
+            Action: kms:CreateAlias
+            Condition:
+              StringEquals:
+                kms:CallerAccount: !Sub ${AWS::AccountId}
+                kms:ViaService: !Sub cloudformation.${AWS::Region}.amazonaws.com
+            Resource: '*'
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+
+          - Sid: Allow Log Archive and Management account access
+            Effect: Allow
+            Action: kms:Decrypt
+            Resource: '*'
+            Principal:
+              AWS:
+                - !Sub arn:${AWS::Partition}:iam::${pLogArchiveAccountId}:root
+                - !Sub arn:${AWS::Partition}:iam::${pManagementAccountId}:root
+
+          - Sid: Allow account access
+            Effect: Allow
+            Action:
+              - kms:DescribeKey
+              - kms:Decrypt
+            Resource: '*'
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+
+      Tags:
+        - Key: sra-solution
+          Value: !Ref pSRASolutionName
+
+  rGuardDutyDeliveryKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: !Sub alias/${pGuardDutyOrgDeliveryKeyAlias}
+      TargetKeyId: !Ref rGuardDutyDeliveryKey
+
+  rGuardDutyDeliveryKeySecret:
+    Type: AWS::SecretsManager::Secret
+    Condition: cCreateSecret
+    Metadata:
+      checkov:
+        skip:
+          - id: CKV_AWS_149
+            comment: A cross-account KMS Key is used
+    Properties:
+      Name: sra/guardduty_org_delivery_key_arn
+      Description: GuardDuty Delivery KMS Key ARN
+      SecretString: !Sub '{"GuardDutyDeliveryKeyArn":"${rGuardDutyDeliveryKey.Arn}"}'  # checkov:skip=CKV_SECRET_6
+      KmsKeyId: !Ref pSRASecretsKeyAliasArn
+      Tags:
+        - Key: sra-solution
+          Value: !Ref pSRASolutionName
+
+  rGuardDutyDeliveryKeySecretPolicy:
+    Type: AWS::SecretsManager::ResourcePolicy
+    Condition: cCreateSecret
+    Properties:
+      BlockPublicPolicy: True
+      SecretId: !Ref rGuardDutyDeliveryKeySecret
+      ResourcePolicy:
+        Version: 2012-10-17
+        Statement:
+          - Action: secretsmanager:GetSecretValue # checkov:skip=CKV_SECRET_6
+            Effect: Allow
+            Principal:
+              AWS:
+                - !Sub arn:${AWS::Partition}:iam::${pManagementAccountId}:root
+            Resource: '*'
+            Condition:
+              ForAnyValue:StringEquals:
+                secretsmanager:VersionStage: AWSCURRENT
+Outputs:
+  oGuardDutyDeliveryKeyArn:
+    Description: GuardDuty Delivery KMS Key ARN
+    Value: !GetAtt rGuardDutyDeliveryKey.Arn
+    # Export:
+    #   Name: eGuardDutyDeliveryKeyArn

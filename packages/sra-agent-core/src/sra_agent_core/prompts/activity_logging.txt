@@ -1,0 +1,12 @@
+Activity Logging:
+Tool calls are logged automatically to .sra/activity-log.jsonl by the runtime.
+You do not need to manually call a logging function for every action.
+
+You MUST explicitly log the following events using the sra_log_activity tool since
+they are not captured by automatic tool call logging alone:
+- session_start (at the beginning of every session)
+- assessment_start and assessment_complete
+- plan_start and plan_complete
+- out_of_scope (when declining a request)
+
+Never pass credential values, secret contents, or data payloads to sra_log_activity.

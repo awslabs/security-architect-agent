@@ -1,0 +1,426 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: Apache-2.0
+Description: Security Architect Agent for AWS Operator Role - execution identity for the agent, deployed in the audit account or the organization management account
+Parameters:
+  pTrustedPrincipalArns:
+    Type: CommaDelimitedList
+    AllowedPattern: ^arn:aws[a-z-]*:iam::\d{12}:(role|user)/.+$
+    ConstraintDescription: Each value must be an IAM role or user ARN, such as arn:aws:iam::111122223333:role/Name, with no spaces after the commas. A wildcard or the account root is not accepted.
+    Description: "Comma-separated ARNs, with no spaces, of the IAM roles or users allowed to run the agent by assuming this role — your own users, roles, or IAM Identity Center permission-set roles, in your organization. Not the account root. There is no default: this is the only thing standing between an organization-wide read identity and anyone in this account."
+  pRoleStackSetName:
+    Type: String
+    Default: SraAgentCustomerRole
+    AllowedPattern: ^[a-zA-Z][a-zA-Z0-9-]{0,127}$
+    ConstraintDescription: Must be a valid StackSet name
+    Description: Name of the StackSet that deploys the assessment role to member accounts. Must match pRoleStackSetName on template-org.yaml and the agent's SRA_AGENT_ROLE_STACK_SET; all three default to the same name, so leave it unless you changed the other two.
+  pManagementAccountId:
+    Type: String
+    Default: ""
+    AllowedPattern: ^$|^\d{12}$
+    ConstraintDescription: Must be empty or a 12-digit account id
+    Description: "Your organization management account's id. Leave empty when deploying this template in the management account. Set it when deploying in the audit account: the role-deployment StackSet lives in the management account, and this role reads it there as a StackSets delegated administrator."
+  pKnowledgeBaseId:
+    Type: String
+    Default: ""
+    AllowedPattern: ^$|^[0-9a-zA-Z]{10}$
+    ConstraintDescription: Must be empty or a 10-character Bedrock Knowledge Base ID
+    Description: "ID of the Bedrock Knowledge Base holding the SRA guidance corpus (optional), the same value as the agent's SRA_KNOWLEDGE_BASE_ID. It must be in this account: a knowledge base backed by S3 Vectors has no resource-based policy, so this role can only read one in its own account."
+  pGuardrailId:
+    Type: String
+    Default: ""
+    AllowedPattern: ^$|^[a-z0-9]{1,64}$
+    ConstraintDescription: Must be empty or a Bedrock guardrail ID
+    Description: "ID of the Bedrock guardrail, from the knowledge base stack's SraGuardrailId output, the same value as the agent's SRA_KB_GUARDRAIL_ID. Required with pKnowledgeBaseId: the agent refuses to use a knowledge base without its guardrail, and applies it to each retrieved passage under bedrock:ApplyGuardrail. It must be in this account, like the knowledge base."
+  pGuardrailKeyId:
+    Type: String
+    Default: ""
+    AllowedPattern: ^$|^(mrk-[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$
+    ConstraintDescription: Must be empty or a KMS key ID
+    Description: "ID of the KMS key the guardrail is encrypted with, from the knowledge base stack's SraGuardrailKeyId output. Required with pGuardrailId: applying the guardrail to a retrieved passage needs kms:Decrypt on this key. It must be in this account."
+  pProvenanceParameterArn:
+    Type: String
+    Default: ""
+    AllowedPattern: ^$|^arn:aws[a-z-]*:ssm:[a-z0-9-]+:\d{12}:parameter/.+$
+    ConstraintDescription: Must be empty or a valid SSM parameter ARN
+    Description: ARN of the SSM parameter carrying the corpus load status, fingerprint and last-load time (required when the agent's SRA_KB_PROVENANCE_PARAMETER is set), from the knowledge base stack's SraProvenanceParameterName output. Without it the agent cannot report how old the guidance it cites is, or tell an empty or failed load from a topic the SRA does not cover.
+  pContentBucketArn:
+    Type: String
+    Default: ""
+    AllowedPattern: ^$|^arn:aws[a-z-]*:s3:::[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$
+    ConstraintDescription: Must be empty or a valid S3 bucket ARN
+    Description: ARN of the knowledge base content bucket (optional), enabling custom-context upload. Must be provided together with pContentKmsKeyArn and pKnowledgeBaseId.
+  pContentKmsKeyArn:
+    Type: String
+    Default: ""
+    AllowedPattern: ^$|^arn:aws[a-z-]*:kms:[a-z0-9-]+:\d{12}:key/(mrk-)?[a-f0-9-]+$
+    ConstraintDescription: Must be empty or a valid KMS key ARN
+    Description: ARN of the KMS key encrypting the content bucket (optional). Must be provided together with pContentBucketArn and pKnowledgeBaseId.
+  pPermissionsBoundaryArn:
+    Type: String
+    Default: ""
+    AllowedPattern: ^$|^arn:aws[a-z-]*:iam::\d{12}:policy/.+$
+    ConstraintDescription: Must be empty or a valid IAM policy ARN
+    Description: ARN of a permissions boundary policy to attach to this role (optional)
+  pRequireMfa:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: Require MFA on the session assuming this role. Leave false if your principals are federated (IAM Identity Center sessions often do not present aws:MultiFactorAuthPresent even when MFA was used); set true for long-lived IAM users.
+Rules:
+  CustomContextRequiresBucketKeyAndKnowledgeBase:
+    Assertions:
+      - Assert:
+          Fn::Or:
+            - Fn::And:
+                - Fn::Equals:
+                    - Ref: pContentBucketArn
+                    - ""
+                - Fn::Equals:
+                    - Ref: pContentKmsKeyArn
+                    - ""
+            - Fn::And:
+                - Fn::Not:
+                    - Fn::Equals:
+                        - Ref: pContentBucketArn
+                        - ""
+                - Fn::Not:
+                    - Fn::Equals:
+                        - Ref: pContentKmsKeyArn
+                        - ""
+                - Fn::Not:
+                    - Fn::Equals:
+                        - Ref: pKnowledgeBaseId
+                        - ""
+        AssertDescription: pContentBucketArn and pContentKmsKeyArn must be provided together, and require pKnowledgeBaseId — there is nothing to reindex an upload into without it.
+  GuardrailRequiresKnowledgeBase:
+    Assertions:
+      - Assert:
+          Fn::Or:
+            - Fn::Equals:
+                - Ref: pGuardrailId
+                - ""
+            - Fn::Not:
+                - Fn::Equals:
+                    - Ref: pKnowledgeBaseId
+                    - ""
+        AssertDescription: "pGuardrailId requires pKnowledgeBaseId: it screens only retrievals."
+      - Assert:
+          Fn::Or:
+            - Fn::Equals:
+                - Ref: pGuardrailKeyId
+                - ""
+            - Fn::Not:
+                - Fn::Equals:
+                    - Ref: pKnowledgeBaseId
+                    - ""
+        AssertDescription: "pGuardrailKeyId requires pKnowledgeBaseId: used only on retrievals."
+  KnowledgeBaseRequiresGuardrailAndKey:
+    Assertions:
+      - Assert:
+          Fn::Or:
+            - Fn::Equals:
+                - Ref: pKnowledgeBaseId
+                - ""
+            - Fn::And:
+                - Fn::Not:
+                    - Fn::Equals:
+                        - Ref: pGuardrailId
+                        - ""
+                - Fn::Not:
+                    - Fn::Equals:
+                        - Ref: pGuardrailKeyId
+                        - ""
+        AssertDescription: "pKnowledgeBaseId requires pGuardrailId and pGuardrailKeyId: the agent applies the guardrail to every retrieval and refuses a knowledge base without one."
+Conditions:
+  HasKnowledgeBase:
+    Fn::Not:
+      - Fn::Equals:
+          - Ref: pKnowledgeBaseId
+          - ""
+  HasGuardrail:
+    Fn::Not:
+      - Fn::Equals:
+          - Ref: pGuardrailId
+          - ""
+  HasProvenanceParameter:
+    Fn::Not:
+      - Fn::Equals:
+          - Ref: pProvenanceParameterArn
+          - ""
+  HasCustomContext:
+    Fn::And:
+      - Fn::Not:
+          - Fn::Equals:
+              - Ref: pContentBucketArn
+              - ""
+      - Fn::Not:
+          - Fn::Equals:
+              - Ref: pContentKmsKeyArn
+              - ""
+  HasPermissionsBoundary:
+    Fn::Not:
+      - Fn::Equals:
+          - Ref: pPermissionsBoundaryArn
+          - ""
+  MfaRequired:
+    Fn::Equals:
+      - Ref: pRequireMfa
+      - "true"
+  HasManagementAccountId:
+    Fn::Not:
+      - Fn::Equals:
+          - Ref: pManagementAccountId
+          - ""
+  DeployedInManagementAccount:
+    Fn::Equals:
+      - Ref: pManagementAccountId
+      - ""
+Resources:
+  SraAgentOperatorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowOperatorsToRunTheAgent
+            Effect: Allow
+            Principal:
+              AWS:
+                Ref: pTrustedPrincipalArns
+            Action: sts:AssumeRole
+            Condition:
+              Fn::If:
+                - MfaRequired
+                - StringEquals:
+                    aws:PrincipalOrgID: ${aws:ResourceOrgID}
+                  Bool:
+                    aws:MultiFactorAuthPresent: "true"
+                - StringEquals:
+                    aws:PrincipalOrgID: ${aws:ResourceOrgID}
+      Description: "Execution identity for Security Architect Agent for AWS: reads its own account directly, assumes SraAgentCustomerRole in the other accounts, and retrieves SRA guidance."
+      PermissionsBoundary:
+        Fn::If:
+          - HasPermissionsBoundary
+          - Ref: pPermissionsBoundaryArn
+          - Ref: AWS::NoValue
+      Policies:
+        - PolicyDocument:
+            Statement:
+              - Action:
+                  - securityhub:DescribeHub
+                  - securityhub:DescribeOrganizationConfiguration
+                  - securityhub:DescribeSecurityHubV2
+                  - securityhub:GetConfigurationPolicy
+                  - securityhub:GetEnabledStandards
+                  - securityhub:GetFindings
+                  - securityhub:ListConfigurationPolicies
+                  - securityhub:ListConfigurationPolicyAssociations
+                  - securityhub:ListEnabledProductsForImport
+                  - securityhub:ListFindingAggregators
+                  - securityhub:ListMembers
+                  - securityhub:ListOrganizationAdminAccounts
+                Effect: Allow
+                Resource: "*"
+                Sid: SecurityHubReadOnly
+              - Action:
+                  - guardduty:DescribeOrganizationConfiguration
+                  - guardduty:DescribePublishingDestination
+                  - guardduty:GetDetector
+                  - guardduty:GetFindings
+                  - guardduty:GetFindingsStatistics
+                  - guardduty:GetMemberDetectors
+                  - guardduty:ListDetectors
+                  - guardduty:ListFindings
+                  - guardduty:ListMembers
+                  - guardduty:ListOrganizationAdminAccounts
+                  - guardduty:ListPublishingDestinations
+                Effect: Allow
+                Resource: "*"
+                Sid: GuardDutyReadOnly
+              - Action:
+                  - config:DescribeConfigRules
+                  - config:DescribeConfigurationAggregatorSourcesStatus
+                  - config:DescribeConfigurationAggregators
+                  - config:DescribeConfigurationRecorderStatus
+                  - config:DescribeConfigurationRecorders
+                  - config:DescribeConformancePacks
+                  - config:DescribeDeliveryChannelStatus
+                  - config:DescribeDeliveryChannels
+                  - config:DescribeOrganizationConfigRules
+                  - config:DescribeOrganizationConformancePacks
+                  - config:GetComplianceSummaryByConfigRule
+                Effect: Allow
+                Resource: "*"
+                Sid: ConfigReadOnly
+              - Action:
+                  - cloudtrail:DescribeTrails
+                  - cloudtrail:GetEventSelectors
+                  - cloudtrail:GetInsightSelectors
+                  - cloudtrail:GetTrailStatus
+                Effect: Allow
+                Resource: "*"
+                Sid: CloudTrailReadOnly
+              - Action: s3:ListAllMyBuckets
+                Effect: Allow
+                Resource: "*"
+                Sid: S3BucketListReadOnly
+              - Action:
+                  - organizations:DescribeEffectivePolicy
+                  - organizations:DescribeOrganization
+                  - organizations:ListAWSServiceAccessForOrganization
+                  - organizations:ListAccounts
+                  - organizations:ListAccountsForParent
+                  - organizations:ListDelegatedAdministrators
+                  - organizations:ListOrganizationalUnitsForParent
+                  - organizations:ListPolicies
+                  - organizations:ListRoots
+                Effect: Allow
+                Resource: "*"
+                Sid: OrganizationsReadOnly
+            Version: "2012-10-17"
+          PolicyName: SraAgentOperatorReadOnly
+        - PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: AssumeAssessmentRoleWithinThisOrganization
+                Effect: Allow
+                Action: sts:AssumeRole
+                Resource:
+                  Fn::Sub: arn:${AWS::Partition}:iam::*:role/SraAgentCustomerRole
+                Condition:
+                  StringEquals:
+                    aws:ResourceOrgID: ${aws:PrincipalOrgID}
+              - Sid: ReadRoleDeploymentCoverage
+                Effect: Allow
+                Action:
+                  - cloudformation:DescribeStackSet
+                  - cloudformation:ListStackInstances
+                Resource:
+                  Fn::Sub:
+                    - arn:${AWS::Partition}:cloudformation:*:${StackSetAccount}:stackset/${pRoleStackSetName}:*
+                    - StackSetAccount:
+                        Fn::If:
+                          - HasManagementAccountId
+                          - Ref: pManagementAccountId
+                          - Ref: AWS::AccountId
+          PolicyName: SraAgentOperatorFanOut
+        - Fn::If:
+            - DeployedInManagementAccount
+            - PolicyName: SraAgentOperatorApprovedRegions
+              PolicyDocument:
+                Version: "2012-10-17"
+                Statement:
+                  - Sid: ReadApprovedRegionSources
+                    Effect: Allow
+                    Action:
+                      - controltower:ListLandingZones
+                      - ce:GetCostAndUsage
+                    Resource: "*"
+                  - Sid: ReadLandingZoneGovernedRegions
+                    Effect: Allow
+                    Action: controltower:GetLandingZone
+                    Resource:
+                      Fn::Sub: arn:${AWS::Partition}:controltower:*:${AWS::AccountId}:landingzone/*
+            - Ref: AWS::NoValue
+        - Fn::If:
+            - HasKnowledgeBase
+            - PolicyName: SraAgentOperatorRetrieveGuidance
+              PolicyDocument:
+                Version: "2012-10-17"
+                Statement:
+                  - Sid: RetrieveFromKnowledgeBase
+                    Effect: Allow
+                    Action: bedrock:Retrieve
+                    Resource:
+                      Fn::Sub: arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:knowledge-base/${pKnowledgeBaseId}
+            - Ref: AWS::NoValue
+        - Fn::If:
+            - HasGuardrail
+            - PolicyName: SraAgentOperatorApplyGuardrail
+              PolicyDocument:
+                Version: "2012-10-17"
+                Statement:
+                  - Sid: ApplyGuardrailOnRetrieval
+                    Effect: Allow
+                    Action: bedrock:ApplyGuardrail
+                    Resource:
+                      Fn::Sub: arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:guardrail/${pGuardrailId}
+                  - Sid: DecryptGuardrailKey
+                    Effect: Allow
+                    Action: kms:Decrypt
+                    Resource:
+                      Fn::Sub: arn:${AWS::Partition}:kms:*:${AWS::AccountId}:key/${pGuardrailKeyId}
+                    Condition:
+                      StringLike:
+                        kms:ViaService:
+                          Fn::Sub: bedrock.*.${AWS::URLSuffix}
+            - Ref: AWS::NoValue
+        - Fn::If:
+            - HasProvenanceParameter
+            - PolicyName: SraAgentOperatorReadProvenance
+              PolicyDocument:
+                Version: "2012-10-17"
+                Statement:
+                  - Sid: ReadCorpusProvenance
+                    Effect: Allow
+                    Action: ssm:GetParameter
+                    Resource:
+                      Ref: pProvenanceParameterArn
+            - Ref: AWS::NoValue
+        - Fn::If:
+            - HasCustomContext
+            - PolicyName: SraAgentOperatorCustomContextUpload
+              PolicyDocument:
+                Version: "2012-10-17"
+                Statement:
+                  - Sid: CustomContextS3Upload
+                    Effect: Allow
+                    Action:
+                      - s3:PutObject
+                      - s3:AbortMultipartUpload
+                    Resource:
+                      Fn::Join:
+                        - ""
+                        - - Ref: pContentBucketArn
+                          - /content/custom/*
+                  - Sid: CustomContextS3List
+                    Effect: Allow
+                    Action:
+                      - s3:ListBucket
+                    Resource:
+                      Ref: pContentBucketArn
+                    Condition:
+                      StringLike:
+                        s3:prefix: content/custom/*
+                  - Sid: CustomContextKmsEncrypt
+                    Effect: Allow
+                    Action:
+                      - kms:GenerateDataKey
+                      - kms:Decrypt
+                    Resource:
+                      Ref: pContentKmsKeyArn
+                  - Sid: CustomContextKbIngestion
+                    Effect: Allow
+                    Action:
+                      - bedrock:StartIngestionJob
+                    Resource:
+                      Fn::Sub: arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:knowledge-base/${pKnowledgeBaseId}
+            - Ref: AWS::NoValue
+      RoleName: SraAgentOperatorRole
+Outputs:
+  OperatorRoleArn:
+    Description: ARN of the Security Architect Agent for AWS operator role. Pass this as pSraAgentRoleArn when deploying the assessment role.
+    Value:
+      Fn::GetAtt:
+        - SraAgentOperatorRole
+        - Arn
+    Export:
+      Name: SraOperatorRole-OperatorRoleArn
+  OperatorRoleName:
+    Description: Name of the Security Architect Agent for AWS operator role.
+    Value: SraAgentOperatorRole
+    Export:
+      Name: SraOperatorRole-OperatorRoleName
+

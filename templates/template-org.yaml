@@ -1,0 +1,444 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: Apache-2.0
+Description: |-
+  Security Architect Agent for AWS Customer Role (organization) - deploys the assessment role to every account via a service-managed StackSet, plus the management account directly unless told not to
+  Security Architect Agent for AWS Customer Role - read-only IAM role for customer accounts
+Parameters:
+  pOrganizationRootId:
+    Type: String
+    AllowedPattern: ^r-[0-9a-z]{4,32}$
+    ConstraintDescription: Must be an organization root id, e.g. r-abc1
+    Description: Your organization root id (aws organizations list-roots). The role deploys to every account beneath it, including accounts that join later.
+  pTargetOrganizationalUnitIds:
+    Type: CommaDelimitedList
+    Default: ""
+    Description: Optional. Organizational unit ids to scope deployment to, for a pilot. Leave empty to cover the whole organization. Accounts that join OUTSIDE these OUs will not receive the role, and will appear in the assessment coverage report as unreachable rather than as passing.
+  pSraAgentRoleArn:
+    Type: String
+    AllowedPattern: ^arn:aws[a-z-]*:iam::\d{12}:role/.+$
+    ConstraintDescription: Must be a valid IAM role ARN
+    Description: ARN of the Security Architect Agent for AWS operator role (from template-operator.yaml) that will assume this role. Must be in your own organization.
+  pRoleStackSetName:
+    Type: String
+    Default: SraAgentCustomerRole
+    AllowedPattern: ^[a-zA-Z][a-zA-Z0-9-]{0,127}$
+    ConstraintDescription: Must be a valid StackSet name
+    Description: "Name of the StackSet this template creates. Must match pRoleStackSetName on template-operator.yaml and the agent's SRA_AGENT_ROLE_STACK_SET. Choose it at first deploy: renaming replaces the StackSet, and the role has a fixed name, so the new StackSet cannot create it while the old one still holds it."
+  pPermissionsBoundaryName:
+    Type: String
+    Default: ""
+    AllowedPattern: ^$|^([\w+=,.@-]+/)*[\w+=,.@-]{1,128}$
+    ConstraintDescription: Must be empty or an IAM policy name, optionally prefixed by its path
+    Description: "Name of a customer-managed permissions boundary policy, with its path if it has one (e.g. boundaries/SraBoundary), applied to the role in every account (optional). The policy must already exist in each account: where it does not, that account gets no role and appears in the coverage report as unreachable."
+  pDeployFrom:
+    Type: String
+    Default: management
+    AllowedValues:
+      - management
+      - delegated-admin
+    Description: "Which account this stack is deployed in. 'management' for the organization management account. 'delegated-admin' for a registered StackSets delegated administrator, such as the audit account: the StackSet is then created with CallAs DELEGATED_ADMIN, and pIncludeManagementAccountRole must be false."
+  pIncludeManagementAccountRole:
+    Type: String
+    Default: "true"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: Whether to create the assessment role in the account this stack is deployed in, which with pDeployFrom=management is the management account. Set false when the agent runs from the audit account and the management account should have no role, and then set SRA_AGENT_MANAGEMENT_ROLE=none for the agent; the AgentEnvironment output prints it.
+  pPermissionsBoundaryArn:
+    Type: String
+    Default: ""
+    AllowedPattern: ^$|^arn:aws[a-z-]*:iam::\d{12}:policy/.+$
+    ConstraintDescription: Must be empty or a valid IAM policy ARN
+    Description: ARN of the permissions boundary policy to attach to the role (optional)
+Conditions:
+  DeployedAsDelegatedAdmin:
+    Fn::Equals:
+      - Ref: pDeployFrom
+      - delegated-admin
+  HasManagementAccountRole:
+    Fn::Equals:
+      - Ref: pIncludeManagementAccountRole
+      - "true"
+  LacksManagementAccountRole:
+    Fn::Not:
+      - Condition: HasManagementAccountRole
+  HasTargetOus:
+    Fn::Not:
+      - Fn::Equals:
+          - Fn::Join:
+              - ","
+              - Ref: pTargetOrganizationalUnitIds
+          - ""
+  HasPermissionsBoundary:
+    Fn::Not:
+      - Fn::Equals:
+          - Ref: pPermissionsBoundaryArn
+          - ""
+  HasPermissionsBoundaryName:
+    Fn::Not:
+      - Fn::Equals:
+          - Ref: pPermissionsBoundaryName
+          - ""
+Rules:
+  NoDirectRoleFromADelegatedAdministrator:
+    Assertions:
+      - Assert:
+          Fn::Or:
+            - Fn::Equals:
+                - Ref: pDeployFrom
+                - management
+            - Fn::Equals:
+                - Ref: pIncludeManagementAccountRole
+                - "false"
+        AssertDescription: "pDeployFrom=delegated-admin requires pIncludeManagementAccountRole=false: the direct role is created in the account this stack runs in, not in the management account. To give the management account a role, deploy this template there or deploy template.yaml there."
+  PermissionsBoundaryArnOrName:
+    Assertions:
+      - Assert:
+          Fn::Or:
+            - Fn::Equals:
+                - Ref: pPermissionsBoundaryArn
+                - ""
+            - Fn::Equals:
+                - Ref: pPermissionsBoundaryName
+                - ""
+        AssertDescription: Set pPermissionsBoundaryArn or pPermissionsBoundaryName, not both.
+  PermissionsBoundaryByNameOnly:
+    Assertions:
+      - Assert:
+          Fn::Equals:
+            - Ref: pPermissionsBoundaryArn
+            - ""
+        AssertDescription: pPermissionsBoundaryArn names a policy in one account and cannot apply to member accounts. Set pPermissionsBoundaryName to a policy that exists in every account instead.
+Resources:
+  SraCustomerRoleStackSet:
+    Type: AWS::CloudFormation::StackSet
+    Properties:
+      AutoDeployment:
+        Enabled: true
+        RetainStacksOnAccountRemoval: false
+      CallAs:
+        Fn::If:
+          - DeployedAsDelegatedAdmin
+          - DELEGATED_ADMIN
+          - Ref: AWS::NoValue
+      Capabilities:
+        - CAPABILITY_NAMED_IAM
+      Description: Deploys the SRA assessment role to every member account, including accounts that join later.
+      OperationPreferences:
+        FailureTolerancePercentage: 100
+        MaxConcurrentPercentage: 100
+      Parameters:
+        - ParameterKey: pSraAgentRoleArn
+          ParameterValue:
+            Ref: pSraAgentRoleArn
+        - ParameterKey: pPermissionsBoundaryName
+          ParameterValue:
+            Ref: pPermissionsBoundaryName
+      PermissionModel: SERVICE_MANAGED
+      StackInstancesGroup:
+        - DeploymentTargets:
+            OrganizationalUnitIds:
+              Fn::If:
+                - HasTargetOus
+                - Ref: pTargetOrganizationalUnitIds
+                - - Ref: pOrganizationRootId
+          Regions:
+            - Ref: AWS::Region
+      StackSetName:
+        Ref: pRoleStackSetName
+      TemplateBody: |+
+        # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+        # SPDX-License-Identifier: Apache-2.0
+        Description: Security Architect Agent for AWS Customer Role - read-only IAM role for customer accounts
+        Parameters:
+          pSraAgentRoleArn:
+            Type: String
+            AllowedPattern: ^arn:aws[a-z-]*:iam::\d{12}:role/.+$
+            ConstraintDescription: Must be a valid IAM role ARN (e.g., arn:aws:iam::123456789012:role/SraAgentRole)
+            Description: ARN of the Security Architect Agent for AWS operator role (from template-operator.yaml) that will assume this role. Must be in your own organization.
+          pPermissionsBoundaryArn:
+            Type: String
+            Default: ""
+            AllowedPattern: ^$|^arn:aws[a-z-]*:iam::\d{12}:policy/.+$
+            ConstraintDescription: Must be empty or a valid IAM policy ARN
+            Description: ARN of the permissions boundary policy to attach to the role (optional)
+          pPermissionsBoundaryName:
+            Type: String
+            Default: ""
+            AllowedPattern: ^$|^([\w+=,.@-]+/)*[\w+=,.@-]{1,128}$
+            ConstraintDescription: Must be empty or an IAM policy name, optionally prefixed by its path
+            Description: Name of a customer-managed permissions boundary policy, with its path if it has one (e.g. boundaries/SraBoundary), resolved in the account the role is created in (optional). Use instead of pPermissionsBoundaryArn when deploying to many accounts; the policy must exist in each of them.
+        Rules:
+          PermissionsBoundaryArnOrName:
+            Assertions:
+              - Assert:
+                  Fn::Or:
+                    - Fn::Equals:
+                        - Ref: pPermissionsBoundaryArn
+                        - ""
+                    - Fn::Equals:
+                        - Ref: pPermissionsBoundaryName
+                        - ""
+                AssertDescription: Set pPermissionsBoundaryArn or pPermissionsBoundaryName, not both.
+        Resources:
+          SraAgentCustomerRoleF6507401:
+            Type: AWS::IAM::Role
+            Properties:
+              AssumeRolePolicyDocument:
+                Statement:
+                  - Action: sts:AssumeRole
+                    Condition:
+                      StringEquals:
+                        aws:PrincipalOrgID: ${aws:ResourceOrgID}
+                        sts:ExternalId:
+                          Fn::Sub: sra-agent-${AWS::AccountId}
+                    Effect: Allow
+                    Principal:
+                      AWS:
+                        Ref: pSraAgentRoleArn
+                Version: "2012-10-17"
+              Description: Role assumed by Security Architect Agent for AWS for security assessments (read-only)
+              PermissionsBoundary:
+                Fn::If:
+                  - HasPermissionsBoundary
+                  - Ref: pPermissionsBoundaryArn
+                  - Fn::If:
+                      - HasPermissionsBoundaryName
+                      - Fn::Sub:
+                          - arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${Name}
+                          - Name:
+                              Ref: pPermissionsBoundaryName
+                      - Ref: AWS::NoValue
+              Policies:
+                - PolicyDocument:
+                    Statement:
+                      - Action:
+                          - securityhub:DescribeHub
+                          - securityhub:DescribeOrganizationConfiguration
+                          - securityhub:DescribeSecurityHubV2
+                          - securityhub:GetConfigurationPolicy
+                          - securityhub:GetEnabledStandards
+                          - securityhub:GetFindings
+                          - securityhub:ListConfigurationPolicies
+                          - securityhub:ListConfigurationPolicyAssociations
+                          - securityhub:ListEnabledProductsForImport
+                          - securityhub:ListFindingAggregators
+                          - securityhub:ListMembers
+                          - securityhub:ListOrganizationAdminAccounts
+                        Effect: Allow
+                        Resource: "*"
+                        Sid: SecurityHubReadOnly
+                      - Action:
+                          - guardduty:DescribeOrganizationConfiguration
+                          - guardduty:DescribePublishingDestination
+                          - guardduty:GetDetector
+                          - guardduty:GetFindings
+                          - guardduty:GetFindingsStatistics
+                          - guardduty:GetMemberDetectors
+                          - guardduty:ListDetectors
+                          - guardduty:ListFindings
+                          - guardduty:ListMembers
+                          - guardduty:ListOrganizationAdminAccounts
+                          - guardduty:ListPublishingDestinations
+                        Effect: Allow
+                        Resource: "*"
+                        Sid: GuardDutyReadOnly
+                      - Action:
+                          - config:DescribeConfigRules
+                          - config:DescribeConfigurationAggregatorSourcesStatus
+                          - config:DescribeConfigurationAggregators
+                          - config:DescribeConfigurationRecorderStatus
+                          - config:DescribeConfigurationRecorders
+                          - config:DescribeConformancePacks
+                          - config:DescribeDeliveryChannelStatus
+                          - config:DescribeDeliveryChannels
+                          - config:DescribeOrganizationConfigRules
+                          - config:DescribeOrganizationConformancePacks
+                          - config:GetComplianceSummaryByConfigRule
+                        Effect: Allow
+                        Resource: "*"
+                        Sid: ConfigReadOnly
+                      - Action:
+                          - cloudtrail:DescribeTrails
+                          - cloudtrail:GetEventSelectors
+                          - cloudtrail:GetInsightSelectors
+                          - cloudtrail:GetTrailStatus
+                        Effect: Allow
+                        Resource: "*"
+                        Sid: CloudTrailReadOnly
+                      - Action: s3:ListAllMyBuckets
+                        Effect: Allow
+                        Resource: "*"
+                        Sid: S3BucketListReadOnly
+                      - Action:
+                          - organizations:DescribeEffectivePolicy
+                          - organizations:DescribeOrganization
+                          - organizations:ListAWSServiceAccessForOrganization
+                          - organizations:ListAccounts
+                          - organizations:ListAccountsForParent
+                          - organizations:ListDelegatedAdministrators
+                          - organizations:ListOrganizationalUnitsForParent
+                          - organizations:ListPolicies
+                          - organizations:ListRoots
+                        Effect: Allow
+                        Resource: "*"
+                        Sid: OrganizationsReadOnly
+                    Version: "2012-10-17"
+                  PolicyName: SraAgentReadOnly
+              RoleName: SraAgentCustomerRole
+        Conditions:
+          HasPermissionsBoundary:
+            Fn::Not:
+              - Fn::Equals:
+                  - Ref: pPermissionsBoundaryArn
+                  - ""
+          HasPermissionsBoundaryName:
+            Fn::Not:
+              - Fn::Equals:
+                  - Ref: pPermissionsBoundaryName
+                  - ""
+        Outputs:
+          RoleArn:
+            Description: ARN of the SRA assessment role for cross-account access
+            Value:
+              Fn::GetAtt:
+                - SraAgentCustomerRoleF6507401
+                - Arn
+            Export:
+              Name: SraCustomerRole-RoleArn
+
+  SraAgentCustomerRoleF6507401:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:PrincipalOrgID: ${aws:ResourceOrgID}
+                sts:ExternalId:
+                  Fn::Sub: sra-agent-${AWS::AccountId}
+            Effect: Allow
+            Principal:
+              AWS:
+                Ref: pSraAgentRoleArn
+        Version: "2012-10-17"
+      Description: Role assumed by Security Architect Agent for AWS for security assessments (read-only)
+      PermissionsBoundary:
+        Fn::If:
+          - HasPermissionsBoundary
+          - Ref: pPermissionsBoundaryArn
+          - Fn::If:
+              - HasPermissionsBoundaryName
+              - Fn::Sub:
+                  - arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${Name}
+                  - Name:
+                      Ref: pPermissionsBoundaryName
+              - Ref: AWS::NoValue
+      Policies:
+        - PolicyDocument:
+            Statement:
+              - Action:
+                  - securityhub:DescribeHub
+                  - securityhub:DescribeOrganizationConfiguration
+                  - securityhub:DescribeSecurityHubV2
+                  - securityhub:GetConfigurationPolicy
+                  - securityhub:GetEnabledStandards
+                  - securityhub:GetFindings
+                  - securityhub:ListConfigurationPolicies
+                  - securityhub:ListConfigurationPolicyAssociations
+                  - securityhub:ListEnabledProductsForImport
+                  - securityhub:ListFindingAggregators
+                  - securityhub:ListMembers
+                  - securityhub:ListOrganizationAdminAccounts
+                Effect: Allow
+                Resource: "*"
+                Sid: SecurityHubReadOnly
+              - Action:
+                  - guardduty:DescribeOrganizationConfiguration
+                  - guardduty:DescribePublishingDestination
+                  - guardduty:GetDetector
+                  - guardduty:GetFindings
+                  - guardduty:GetFindingsStatistics
+                  - guardduty:GetMemberDetectors
+                  - guardduty:ListDetectors
+                  - guardduty:ListFindings
+                  - guardduty:ListMembers
+                  - guardduty:ListOrganizationAdminAccounts
+                  - guardduty:ListPublishingDestinations
+                Effect: Allow
+                Resource: "*"
+                Sid: GuardDutyReadOnly
+              - Action:
+                  - config:DescribeConfigRules
+                  - config:DescribeConfigurationAggregatorSourcesStatus
+                  - config:DescribeConfigurationAggregators
+                  - config:DescribeConfigurationRecorderStatus
+                  - config:DescribeConfigurationRecorders
+                  - config:DescribeConformancePacks
+                  - config:DescribeDeliveryChannelStatus
+                  - config:DescribeDeliveryChannels
+                  - config:DescribeOrganizationConfigRules
+                  - config:DescribeOrganizationConformancePacks
+                  - config:GetComplianceSummaryByConfigRule
+                Effect: Allow
+                Resource: "*"
+                Sid: ConfigReadOnly
+              - Action:
+                  - cloudtrail:DescribeTrails
+                  - cloudtrail:GetEventSelectors
+                  - cloudtrail:GetInsightSelectors
+                  - cloudtrail:GetTrailStatus
+                Effect: Allow
+                Resource: "*"
+                Sid: CloudTrailReadOnly
+              - Action: s3:ListAllMyBuckets
+                Effect: Allow
+                Resource: "*"
+                Sid: S3BucketListReadOnly
+              - Action:
+                  - organizations:DescribeEffectivePolicy
+                  - organizations:DescribeOrganization
+                  - organizations:ListAWSServiceAccessForOrganization
+                  - organizations:ListAccounts
+                  - organizations:ListAccountsForParent
+                  - organizations:ListDelegatedAdministrators
+                  - organizations:ListOrganizationalUnitsForParent
+                  - organizations:ListPolicies
+                  - organizations:ListRoots
+                Effect: Allow
+                Resource: "*"
+                Sid: OrganizationsReadOnly
+            Version: "2012-10-17"
+          PolicyName: SraAgentReadOnly
+      RoleName: SraAgentCustomerRole
+    Condition: HasManagementAccountRole
+Outputs:
+  RoleArn:
+    Description: ARN of the SRA assessment role for cross-account access
+    Value:
+      Fn::GetAtt:
+        - SraAgentCustomerRoleF6507401
+        - Arn
+    Export:
+      Name: SraCustomerRole-RoleArn
+    Condition: HasManagementAccountRole
+  StackSetId:
+    Description: Id of the StackSet deploying the assessment role to member accounts
+    Value:
+      Fn::GetAtt:
+        - SraCustomerRoleStackSet
+        - StackSetId
+    Export:
+      Name: SraCustomerRoleOrg-StackSetId
+  StackSetName:
+    Description: Name of the StackSet. The assessment reads its instances to tell an account that never received the role from one that refused a call.
+    Value:
+      Ref: pRoleStackSetName
+    Export:
+      Name: SraCustomerRoleOrg-StackSetName
+  AgentEnvironment:
+    Description: Add this to the agent's environment (the MCP server's env block). This stack created no assessment role in the management account, and the setting tells the agent not to try one.
+    Value: SRA_AGENT_MANAGEMENT_ROLE=none
+    Condition: LacksManagementAccountRole
+

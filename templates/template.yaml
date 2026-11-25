@@ -1,0 +1,160 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: Apache-2.0
+Description: Security Architect Agent for AWS Customer Role - read-only IAM role for customer accounts
+Parameters:
+  pSraAgentRoleArn:
+    Type: String
+    AllowedPattern: ^arn:aws[a-z-]*:iam::\d{12}:role/.+$
+    ConstraintDescription: Must be a valid IAM role ARN (e.g., arn:aws:iam::123456789012:role/SraAgentRole)
+    Description: ARN of the Security Architect Agent for AWS operator role (from template-operator.yaml) that will assume this role. Must be in your own organization.
+  pPermissionsBoundaryArn:
+    Type: String
+    Default: ""
+    AllowedPattern: ^$|^arn:aws[a-z-]*:iam::\d{12}:policy/.+$
+    ConstraintDescription: Must be empty or a valid IAM policy ARN
+    Description: ARN of the permissions boundary policy to attach to the role (optional)
+  pPermissionsBoundaryName:
+    Type: String
+    Default: ""
+    AllowedPattern: ^$|^([\w+=,.@-]+/)*[\w+=,.@-]{1,128}$
+    ConstraintDescription: Must be empty or an IAM policy name, optionally prefixed by its path
+    Description: Name of a customer-managed permissions boundary policy, with its path if it has one (e.g. boundaries/SraBoundary), resolved in the account the role is created in (optional). Use instead of pPermissionsBoundaryArn when deploying to many accounts; the policy must exist in each of them.
+Rules:
+  PermissionsBoundaryArnOrName:
+    Assertions:
+      - Assert:
+          Fn::Or:
+            - Fn::Equals:
+                - Ref: pPermissionsBoundaryArn
+                - ""
+            - Fn::Equals:
+                - Ref: pPermissionsBoundaryName
+                - ""
+        AssertDescription: Set pPermissionsBoundaryArn or pPermissionsBoundaryName, not both.
+Resources:
+  SraAgentCustomerRoleF6507401:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:PrincipalOrgID: ${aws:ResourceOrgID}
+                sts:ExternalId:
+                  Fn::Sub: sra-agent-${AWS::AccountId}
+            Effect: Allow
+            Principal:
+              AWS:
+                Ref: pSraAgentRoleArn
+        Version: "2012-10-17"
+      Description: Role assumed by Security Architect Agent for AWS for security assessments (read-only)
+      PermissionsBoundary:
+        Fn::If:
+          - HasPermissionsBoundary
+          - Ref: pPermissionsBoundaryArn
+          - Fn::If:
+              - HasPermissionsBoundaryName
+              - Fn::Sub:
+                  - arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${Name}
+                  - Name:
+                      Ref: pPermissionsBoundaryName
+              - Ref: AWS::NoValue
+      Policies:
+        - PolicyDocument:
+            Statement:
+              - Action:
+                  - securityhub:DescribeHub
+                  - securityhub:DescribeOrganizationConfiguration
+                  - securityhub:DescribeSecurityHubV2
+                  - securityhub:GetConfigurationPolicy
+                  - securityhub:GetEnabledStandards
+                  - securityhub:GetFindings
+                  - securityhub:ListConfigurationPolicies
+                  - securityhub:ListConfigurationPolicyAssociations
+                  - securityhub:ListEnabledProductsForImport
+                  - securityhub:ListFindingAggregators
+                  - securityhub:ListMembers
+                  - securityhub:ListOrganizationAdminAccounts
+                Effect: Allow
+                Resource: "*"
+                Sid: SecurityHubReadOnly
+              - Action:
+                  - guardduty:DescribeOrganizationConfiguration
+                  - guardduty:DescribePublishingDestination
+                  - guardduty:GetDetector
+                  - guardduty:GetFindings
+                  - guardduty:GetFindingsStatistics
+                  - guardduty:GetMemberDetectors
+                  - guardduty:ListDetectors
+                  - guardduty:ListFindings
+                  - guardduty:ListMembers
+                  - guardduty:ListOrganizationAdminAccounts
+                  - guardduty:ListPublishingDestinations
+                Effect: Allow
+                Resource: "*"
+                Sid: GuardDutyReadOnly
+              - Action:
+                  - config:DescribeConfigRules
+                  - config:DescribeConfigurationAggregatorSourcesStatus
+                  - config:DescribeConfigurationAggregators
+                  - config:DescribeConfigurationRecorderStatus
+                  - config:DescribeConfigurationRecorders
+                  - config:DescribeConformancePacks
+                  - config:DescribeDeliveryChannelStatus
+                  - config:DescribeDeliveryChannels
+                  - config:DescribeOrganizationConfigRules
+                  - config:DescribeOrganizationConformancePacks
+                  - config:GetComplianceSummaryByConfigRule
+                Effect: Allow
+                Resource: "*"
+                Sid: ConfigReadOnly
+              - Action:
+                  - cloudtrail:DescribeTrails
+                  - cloudtrail:GetEventSelectors
+                  - cloudtrail:GetInsightSelectors
+                  - cloudtrail:GetTrailStatus
+                Effect: Allow
+                Resource: "*"
+                Sid: CloudTrailReadOnly
+              - Action: s3:ListAllMyBuckets
+                Effect: Allow
+                Resource: "*"
+                Sid: S3BucketListReadOnly
+              - Action:
+                  - organizations:DescribeEffectivePolicy
+                  - organizations:DescribeOrganization
+                  - organizations:ListAWSServiceAccessForOrganization
+                  - organizations:ListAccounts
+                  - organizations:ListAccountsForParent
+                  - organizations:ListDelegatedAdministrators
+                  - organizations:ListOrganizationalUnitsForParent
+                  - organizations:ListPolicies
+                  - organizations:ListRoots
+                Effect: Allow
+                Resource: "*"
+                Sid: OrganizationsReadOnly
+            Version: "2012-10-17"
+          PolicyName: SraAgentReadOnly
+      RoleName: SraAgentCustomerRole
+Conditions:
+  HasPermissionsBoundary:
+    Fn::Not:
+      - Fn::Equals:
+          - Ref: pPermissionsBoundaryArn
+          - ""
+  HasPermissionsBoundaryName:
+    Fn::Not:
+      - Fn::Equals:
+          - Ref: pPermissionsBoundaryName
+          - ""
+Outputs:
+  RoleArn:
+    Description: ARN of the SRA assessment role for cross-account access
+    Value:
+      Fn::GetAtt:
+        - SraAgentCustomerRoleF6507401
+        - Arn
+    Export:
+      Name: SraCustomerRole-RoleArn
+

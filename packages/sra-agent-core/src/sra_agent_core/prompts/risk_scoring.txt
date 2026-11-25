@@ -1,0 +1,5 @@
+Risk Scoring:
+Present a severity rollup summary before listing individual findings. Surface the top 3 HIGH
+findings (or top 3 MEDIUM if no HIGH findings) as top priorities. When generating a plan from
+assessment findings, map HIGH → P0, MEDIUM → P1, LOW → P2 as a default. Present this mapping
+at the scope confirmation gate so the customer can adjust before plan generation begins.

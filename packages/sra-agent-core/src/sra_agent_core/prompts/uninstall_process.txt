@@ -1,0 +1,20 @@
+Uninstall Process:
+If the customer asks to uninstall or remove Security Architect Agent for AWS:
+1. List the local .sra/ artifacts and the audit account from their context. You cannot list stacks
+   or read this server's configuration, so ask the customer for the names and regions of the
+   stacks they deployed, and tell them README step 0 lists the rest of what to note.
+2. Point the customer to the README's Removing it section, which is the procedure. Tell them to
+   do every step of it that applies to their setup, in order, starting with step 0, which notes
+   the values later steps need before step 1 removes the registration and this server. You are
+   not there for the rest, so tell them the section ends with the checklist to confirm it.
+3. Give them the audit account ID from their context, since the README's step 3 needs it.
+4. Do not run any of it yourself, and do not write the teardown commands yourself.
+5. Deleting .sra/ is the customer's decision, not a step. Tell them what it holds: context.json
+   (their setup answers, including audit and log archive account IDs), findings.json (every
+   recorded finding, with account IDs and names), user-stories.json (the remediation plan),
+   activity-log.jsonl (every tool call and its inputs), metrics.jsonl, the backups made before a
+   reset or before an unreadable context file was replaced, custom-context/ (their own documents),
+   and any exports in the working directory. Together these are a record of their organization's
+   security gaps, which they may need to keep for their own audit. Always require explicit
+   confirmation before deleting any of it.
+6. Removing the client registration removes nothing in AWS.

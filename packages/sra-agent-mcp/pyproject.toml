@@ -1,0 +1,153 @@
+# [build-system], requires-python, dependencies and optional-dependencies are read by
+# standard build frontends (uv, pip, build) for the public git install. The internal
+# build reads its dependencies from a separate manifest and never consults them.
+# The two must be edited together; a test in the internal build fails when they disagree.
+[build-system]
+requires = ["setuptools>=84.1,<85"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sra-agent-mcp"
+# Equal to sra-agent-core's pyproject.toml version and to the @<ref> in the sra-agent-core
+# dependency below. test_packaging.py checks both.
+version = "1.0.0"
+description = "MCP server for Security Architect Agent for AWS, exposing its tools over stdio"
+readme = "README.md"
+# PEP 639 license-files paths cannot leave the package, so LICENSE and NOTICE are copied here.
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.12"
+# mcp takes a major-version bound; sra-agent-core is pinned to the release tag.
+#
+# sra-agent-core is a direct URL into the same repository because nothing is published to
+# an index it could be resolved from. GIT-CHANNEL-SPECIFIC: PyPI rejects direct-URL
+# requirements on upload, so this line must become a plain `sra-agent-core==<version>`
+# before any PyPI release. The @<ref> is load-bearing: without it uv resolves the default
+# branch, giving a customer mcp at a release tag against unreleased core with no error.
+# test_packaging.py asserts the ref is present and matches this package's version.
+#
+# Accepted trade-off: a tag is not a hash. Nothing here verifies what @v1.0.0 points at, so a
+# force-moved tag changes what customers install with no error. The same is true of the ref the
+# customer passes to `uv tool install`, so this is a property of the git channel, not of this
+# line. The mitigation is on the repository: protected tags, so a release tag cannot be moved
+# after it is pushed. A customer who wants immutability can install by commit SHA.
+dependencies = [
+    # 1.10 is the first with FastMCP Context.elicit, which the write gate's approval prompt uses.
+    "mcp>=1.10,<2",
+    # Imported directly by the approval prompt. Both already come with mcp.
+    "anyio>=4,<5",
+    "pydantic>=2,<3",
+    "sra-agent-core @ git+https://github.com/awslabs/security-architect-agent@v1.0.0#subdirectory=packages/sra-agent-core",
+]
+
+# Under uv, sra-agent-core comes from the sibling directory of the same checkout instead of the
+# URL above. For a contributor running `uv run --extra test pytest` in packages/sra-agent-mcp,
+# that tests their local core rather than the last tag's, and a version bump no longer fails
+# to install until the new tag exists. uv applies this to the customer install too (verified
+# with uv 0.12: a tag's mcp resolved core from the same tag's packages/sra-agent-core), which
+# is the same content the URL names, fetched once instead of twice. pip ignores this table
+# and uses the URL. The path is the published layout, not the internal package name.
+[tool.uv.sources]
+sra-agent-core = { path = "../sra-agent-core", editable = true }
+
+[project.optional-dependencies]
+# What `pytest` in a public clone needs.
+# pytest-cov: [tool.pytest.ini_options] addopts passes --cov.
+# setuptools: test_packaging.py imports setuptools.build_meta, and [build-system].requires does
+# not reach the venv pytest runs in. Keep its range equal to [build-system].requires.
+# packaging: test_packaging.py parses requirements with it.
+# The setuptools and packaging caps also exclude a later security release until raised.
+# boto3, botocore: test_config.py and test_teardown_guidance.py import them. sra-agent-core already
+# requires boto3, and so botocore; boto3's bound matches Core's.
+test = [
+    "pytest>=8,<9",
+    "pytest-cov>=4,<5",
+    "setuptools>=84.1,<85",
+    "packaging>=25,<27",
+    "boto3>=1,<2",
+    "botocore>=1,<2",
+]
+
+# Produces the sra-agent-mcp console script, which is what an mcp.json points its "command" at.
+# `python -m sra_agent_mcp` remains supported and is what the e2e script uses.
+[project.scripts]
+sra-agent-mcp = "sra_agent_mcp.server:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+# Declared for parity with sra-agent-core, which cannot run from a zip; nothing here
+# reads package files at import. Only egg installs honour this; pip and uv always unpack
+# wheels, so the public install path does not depend on it either way.
+zip-safe = false
+
+[tool.setuptools.packages.find]
+where = ["src"]
+exclude = ["test"]
+
+[tool.setuptools.package-data]
+sra_agent_mcp = ["py.typed"]
+
+# html and xml write to coverage.py's default paths (htmlcov/, coverage.xml); the internal build
+# sets them in setup.cfg's [coverage:html] and [coverage:xml].
+[tool.pytest.ini_options]
+xfail_strict = true
+addopts = [
+    "--verbose",
+    "--ignore=build/private",
+    "--cov=sra_agent_mcp",
+    # --cov-branch reaches every subprocess through the environment, including ones started
+    # outside the package root that find no coverage config.
+    "--cov-branch",
+    "--cov-report=term-missing",
+    "--cov-report=html",
+    "--cov-report=xml",
+    # show the slowest 5 tests at the end
+    "--durations=5",
+    "--color=yes",
+    "--cov-fail-under=85",
+]
+testpaths = ["test"]
+
+[tool.coverage.run]
+branch = true
+parallel = true
+source = ["sra_agent_mcp"]
+
+[tool.coverage.paths]
+source = ["src/sra_agent_mcp", "*/site-packages/sra_agent_mcp"]
+
+[tool.black]
+line-length = 100
+# Pins black's target to the build interpreter instead of inferring it from requires-python.
+target-version = ["py312"]
+
+[tool.isort]
+known_first_party = ["sra_agent_mcp", "sra_agent_core"]
+
+# required for compatibility with black:
+profile = "black"
+
+# To maintain consistency with other settings
+line_length = 100
+
+[tool.mypy]
+# See https://mypy.readthedocs.io/en/latest/config_file.html for more mypy options.
+
+# Enables the type-checker on the interior of functions without type annotations.
+check_untyped_defs = true
+
+# Displaying specific error codes makes it easier to silence specific errors
+# See also https://mypy.readthedocs.io/en/latest/error_codes.html
+show_error_codes = true
+
+# Show source code snippets and location markers in error messages
+pretty = true
+
+# Flag a `# type: ignore` that no longer suppresses anything, so stale suppressions are
+# removed as the code (or a dependency's stubs) improves rather than lingering as noise.
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["mcp.*", "boto3.*", "botocore.*"]
+ignore_missing_imports = true
+

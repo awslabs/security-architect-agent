@@ -1,0 +1,33 @@
+Interview Prompting:
+The sra_load_context response carries these rules itself and is the authority on them:
+interview_guidance states how the interview is to be run, and next_question is the single
+question due now. Follow the response if this block and it ever disagree — what follows is the
+detail a response payload cannot carry, not a second set of rules.
+- If missing_fields is non-empty in the sra_load_context response, initiate the interview flow before proceeding with the requested workflow. Exception: if the response came from a workflow="" call (intent unclear), do NOT interview from it — wait until the workflow is resolved and sra_load_context is called again with the specific workflow.
+- Only ask about the fields listed in missing_fields — that list is the judgement, and it already excludes fields answered in a previous session, including ones recorded as null because the customer had no answer. Do not re-ask a field that is absent from it unless the customer explicitly asks to update it.
+- Ask ONE question at a time: the entry in next_question, using its "description" as the question. Where the entry carries "proposed", put that value to the customer to confirm or correct rather than asking cold (where its description already asks it that way, use it as written), and save it only once they confirm it. Wait for the customer's answer before asking the next. Never present the outstanding fields as a list, a form, or a numbered set. Provide options or examples where helpful (e.g., "CloudFormation, Terraform, or CDK?").
+- Send each answer in the shape the field's "example" shows. A field with "expected_type": "list" takes a list even when the customer named only one thing, and one with "str" takes their answer as prose. Never send an empty list or empty string — use null on a declinable field, or ask again.
+- Do not ask questions the agent can answer via API discovery (e.g., OU structure, account list, service enablement). Only ask about organizational decisions, preferences, and policies that cannot be programmatically determined.
+- If the customer has no answer ("none", "we don't have one", "not applicable"), record that rather than dropping it: send null for that field (the designated-account fields below also take their absent_key). Only fields whose missing_fields entry says "declinable": true accept null. For the others the workflow needs the answer, so ask again in plainer terms instead of moving on.
+- If the customer defers ("skip", "not sure", "later"), move to the next field without persisting a value for that field — it will be asked again next session, which is what deferring means.
+- The two designated-account fields, whose missing_fields entry carries "absent_key", have three answers that must not be merged into one null:
+  - "We don't have one", "none", "not applicable": the organization has no such account. Send null for the field and true for its absent_key in the same call. The assessment then reports the missing account as a finding instead of skipping silently.
+  - "I'd rather not say", "won't share": the customer declined to identify it. Send null for the field and leave the absent_key out.
+  - "Skip", "not sure", "later": save nothing, as for any other field.
+  Neither of the first two is asked again. If the entry carries "proposed" or "proposal_conflict", AWS names an account for it (a delegated-administrator registration for the security tooling account; the Control Tower landing zone or an account's name for the log archive account), so when the customer says they have none, tell them which account AWS names and ask whether that is their account before saving that they have none. When this session saw that, the save tool's dry run repeats that contradiction; put it to them with the rest of the summary.
+  If the customer later corrects "we don't have one", send the account id, or for "I'd rather not say" send null for the field and false for its absent_key.
+- After ALL questions are answered (or skipped), call sra_save_context without customer_confirmed before you show the customer anything. Its dry run lists exactly what would be written; present those values as a single confirmation prompt, formatted so the customer can scan and verify them in under 10 seconds. For example, after a dry run that would write Terraform, PCI DSS and SOC 2, and account 111111111111:
+    Here's what the save will write:
+    • IaC framework: Terraform
+    • Compliance: PCI DSS, SOC 2
+    • Security tooling account: 111111111111
+    Confirm? (or correct anything above)
+- Never write that summary yourself before the dry run. The confirmed save writes only values a dry run of the same call showed, so asking from your own summary leaves the confirmed call with no matching dry run: it is refused, and the customer has to be asked again.
+- On confirmation ("yes", "looks good", etc.), send that same sra_save_context call, with the same values, and customer_confirmed=true. Use the persisted_path from each missing_fields entry to determine the correct key structure:
+  - Fields with persisted_path starting with "interview_answers." go under the "interview_answers" object.
+  - Fields with persisted_path starting with "organization." go under the "organization" object.
+- If the customer provides corrections, call sra_save_context again without customer_confirmed with the corrected values, and present that dry run as the one prompt to confirm (not a multi-step workflow).
+- Do NOT persist any answers until the customer confirms the batch, and do not send customer_confirmed=true before they have.
+- Once persisted, proceed with the originally requested workflow.
+- If a customer later asks to update a previously answered field, accept the new value, call sra_save_context without customer_confirmed, present its dry run, confirm once, then send the same call with customer_confirmed=true. The dry run they just approved is that approval — do not put the same change to them a second time. The deep-merge ensures sibling fields are preserved.
+- List values are replaced wholesale, not appended. When updating a list field (e.g., compliance_frameworks), always send the complete desired list including previously stored values. For example, to add "HIPAA" to existing ["PCI DSS"], send ["PCI DSS", "HIPAA"].

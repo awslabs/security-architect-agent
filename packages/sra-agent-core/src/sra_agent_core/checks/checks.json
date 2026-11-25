@@ -1,0 +1,1343 @@
+{
+  "schema_version": "1.0",
+  "source": {
+    "repo": "https://github.com/awslabs/sra-verify",
+    "commit": "121271f28712f6140c43411d9849971f5f663999",
+    "extracted": "2026-09-25",
+    "services": [
+      "config",
+      "cloudtrail",
+      "guardduty",
+      "securityhub",
+      "organizations"
+    ]
+  },
+  "checks": [
+    {
+      "check_id": "SRA-CONFIG-01",
+      "title": "AWS Config recorder is configured in this region",
+      "service": "Config",
+      "account_type": "application",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::Config::ConfigurationRecorder",
+      "description": "This check verifies that a configuration recorder exists in the AWS Region. AWS Config uses the configuration recorder to detect changes in your resource configurations and capture these changes as configuration items. You must create a configuration recorder in every AWS Region for AWS Config can track your resource configurations in the region.",
+      "check_logic": "Checks if AWS Config recorder exists in each region using describe-configuration-recorder-status API.",
+      "remediation_variants": [
+        "1. Check if the AWS Config service-linked role exists: aws iam get-role --role-name AWSServiceRoleForConfig. 2. If the role doesn't exist, create it: aws iam create-service-linked-role --aws-service-name config.amazonaws.com. 3. Create a configuration recorder in {region}: aws configservice put-configuration-recorder --configuration-recorder name=default,roleARN=arn:aws:iam::{self.account_id}:role/aws-service-role/config.amazonaws.com/AWSServiceRoleForConfig --recording-group allSupported=true,includeGlobalResourceTypes=true --region {region}",
+        "Start the configuration recorder in {region} using the AWS CLI command: aws configservice start-configuration-recorder --configuration-recorder-name {recorder_name} --region {region}",
+        "Check the configuration recorder status in {region} and ensure it's properly configured",
+        "Create a configuration recorder in every enabled Region and start it, so AWS Config records resource configuration changes there."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-CONFIG-02",
+      "title": "AWS Config recorder is running",
+      "service": "Config",
+      "account_type": "application",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::Config::ConfigurationRecorder",
+      "description": "This check verifies that configuration recorder is running. AWS Config configuration recorder must be started and running to record resource configurations. If you set up AWS Config by using the console or the AWS CLI, AWS Config automatically creates and then starts the configuration recorder for you. Users with right permission have the ability to stop configuration recorder.",
+      "check_logic": "Checks if AWS Config recorder is running by verifying the lastStatus is SUCCESS.",
+      "remediation_variants": [
+        "First create a configuration recorder in {region} using: aws configservice put-configuration-recorder --configuration-recorder name=default,roleARN=arn:aws:iam::{self.account_id}:role/aws-service-role/config.amazonaws.com/AWSServiceRoleForConfig --recording-group allSupported=true,includeGlobalResourceTypes=true --region {region}. Then start the recorder with: aws configservice start-configuration-recorder --configuration-recorder-name default --region {region}",
+        "Check the configuration recorder status in {region} and ensure it's properly configured",
+        "Check the AWS Config logs and permissions in {region}. Ensure the Config service role has the necessary permissions to record resources.",
+        "Start the configuration recorder in {region} using the AWS CLI command: aws configservice start-configuration-recorder --configuration-recorder-name {recorder_name} --region {region}",
+        "Start the AWS Config configuration recorder in every enabled Region and confirm its last status is SUCCESS."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-CONFIG-03",
+      "title": "AWS Config latest recording event is processed successfully",
+      "service": "Config",
+      "account_type": "application",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::Config::ConfigurationRecorder",
+      "description": "This check verifies whether the last delivery attempt to the delivery channel was successful to ensure you receive configuration change notifications. As AWS Config continually records the changes that occur to your AWS resources, it sends notifications and updated configuration states through the delivery channel.",
+      "check_logic": "Checks if the lastStatus of the delivery channel is SUCCESS.",
+      "remediation_variants": [
+        "Create a delivery channel in {region} using: aws configservice put-delivery-channel --delivery-channel name=default,s3BucketName=config-bucket-{self.account_id},snsTopicARN=arn:aws:sns:{region}:{self.account_id}:config-notifications --region {region}. Note: You must first create an S3 bucket and SNS topic with appropriate permissions for AWS Config.",
+        "Check the delivery channel configuration in {region} and ensure it's properly configured. Verify S3 bucket permissions and SNS topic permissions are correctly set up for AWS Config.",
+        "Check the following: 1. S3 bucket permissions - ensure Config has write access. 2. SNS topic permissions - ensure Config can publish to the topic. 3. IAM role permissions - ensure Config service role has necessary permissions. 4. Check CloudWatch Logs for Config service errors.",
+        "Repair AWS Config delivery so the configuration history delivery reports lastStatus SUCCESS: grant the delivery channel S3 bucket and SNS topic the permissions AWS Config requires."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-CONFIG-04",
+      "title": "AWS Config has organization aggregator",
+      "service": "Config",
+      "account_type": "audit",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::Config::ConfigurationAggregator",
+      "description": "This check verifies that a AWS Config aggregator exists in the AWS Region that collects configuration and compliance data from all member accounts of the AWS Organization. It periodically retrieves configuration snapshots from the source accounts and stores them in the designated S3 bucket.",
+      "check_logic": "Checks if AWS Config aggregator exists using describe-configuration-aggregators API.",
+      "remediation_variants": [
+        "Create an organization configuration aggregator in at least one region using: aws configservice put-configuration-aggregator --configuration-aggregator-name organization-aggregator --organization-aggregation-source \"EnableAllRegions=true,RoleArn=arn:aws:iam::{self.account_id}:role/aws-service-role/config.amazonaws.com/AWSServiceRoleForConfigServiceRole\" --region <region>",
+        "Create an AWS Config organization aggregator in the audit account so configuration and compliance data from every member account is collected centrally."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-CONFIG-05",
+      "title": "AWS Config organization aggregator includes all regions",
+      "service": "Config",
+      "account_type": "audit",
+      "severity": "MEDIUM",
+      "scope": "regional",
+      "resource_type": "AWS::Config::ConfigurationAggregator",
+      "description": "This check verifies that the AWS Config organization aggregator is configured to aggregate config data from all existing and future AWS Regions. This provides you visibility into activities across all regions even if your business does not operate in the region.",
+      "check_logic": "Checks if AWS Config organization aggregator has AllAwsRegions set to true.",
+      "remediation_variants": [
+        "Create an organization configuration aggregator with AllAwsRegions=true in at least one region using: aws configservice put-configuration-aggregator --configuration-aggregator-name organization-aggregator --organization-aggregation-source \"EnableAllRegions=true,RoleArn=arn:aws:iam::{self.account_id}:role/aws-service-role/config.amazonaws.com/AWSServiceRoleForConfigServiceRole\" --region <region>",
+        "Configure the AWS Config organization aggregator with AllAwsRegions set to true so it aggregates all current and future AWS Regions."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-CONFIG-06",
+      "title": "AWS Config delivery channel S3 bucket is centralized in Log Archive account",
+      "service": "Config",
+      "account_type": "application",
+      "severity": "MEDIUM",
+      "scope": "regional",
+      "resource_type": "AWS::Config::DeliveryChannel",
+      "description": "This check verifies that the AWS Config delivery channel S3 bucket is centralized in Log Archive account. Security Tooling provides central visibility and monitoring of AWS Organization wide resource configuration.",
+      "check_logic": "Checks if AWS Config delivery channel S3 bucket is owned by the Log Archive account.",
+      "remediation_variants": [
+        "Create a delivery channel in {region} using: aws configservice put-delivery-channel --delivery-channel name=default,s3BucketName=aws-controltower-logs-{log_archive_account}-{region} --region {region}",
+        "Update the delivery channel in {region} to use an S3 bucket in the Log Archive account: aws configservice put-delivery-channel --delivery-channel name={channel_name},s3BucketName=aws-controltower-logs-{log_archive_account}-{region} --region {region}",
+        "1. Create an S3 bucket in the Log Archive account {log_archive_account}. 2. Update the delivery channel in {region} to use the new S3 bucket: aws configservice put-delivery-channel --delivery-channel name={channel_name},s3BucketName=aws-controltower-logs-{log_archive_account}-{region} --region {region}",
+        "Point the AWS Config delivery channel in every enabled Region at an S3 bucket owned by the Log Archive account."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-CONFIG-07",
+      "title": "Config administration for the AWS Organization has a delegated administrator",
+      "service": "Config",
+      "account_type": "management",
+      "severity": "MEDIUM",
+      "scope": "global",
+      "resource_type": "AWS::Organizations::Account",
+      "description": "This check verifies whether Config service administration for your AWS Organization is delegated out of the AWS Organization management account.",
+      "check_logic": "Checks if a delegated administrator exists for the Config service using the list-delegated-administrators API with service principals config.amazonaws.com and config-multiaccountsetup.amazonaws.com.",
+      "remediation_variants": [
+        "Register a delegated administrator for Config using both service principals:\n1. aws organizations register-delegated-administrator --service-principal config.amazonaws.com --account-id <AUDIT_ACCOUNT_ID>\n2. aws organizations register-delegated-administrator --service-principal config-multiaccountsetup.amazonaws.com --account-id <AUDIT_ACCOUNT_ID>",
+        "Ensure a delegated administrator is registered for both Config service principals:\n1. aws organizations register-delegated-administrator --service-principal config.amazonaws.com --account-id <AUDIT_ACCOUNT_ID>\n2. aws organizations register-delegated-administrator --service-principal config-multiaccountsetup.amazonaws.com --account-id <AUDIT_ACCOUNT_ID>",
+        "Register a delegated administrator for AWS Config out of the management account, for both the config.amazonaws.com and config-multiaccountsetup.amazonaws.com service principals.",
+        "Ensure the same account is registered as a delegated administrator for both Config service principals:\n1. aws organizations register-delegated-administrator --service-principal config.amazonaws.com --account-id {admin_id}\n2. aws organizations register-delegated-administrator --service-principal config-multiaccountsetup.amazonaws.com --account-id {admin_id}"
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-CONFIG-08",
+      "title": "Config delegated admin account is the Security Tooling (Audit) account",
+      "service": "Config",
+      "account_type": "management",
+      "severity": "MEDIUM",
+      "scope": "global",
+      "resource_type": "AWS::Organizations::Account",
+      "description": "This check verifies whether Config delegated admin account is the audit account of your AWS organization. The audit account is dedicated to operating security services, monitoring AWS accounts, and automating security alerting and response.",
+      "check_logic": "Compares the delegated admin account ID with the provided audit account ID.",
+      "remediation_variants": [
+        "Register the audit account as a delegated administrator for Config using both service principals:\n1. aws organizations register-delegated-administrator --service-principal config.amazonaws.com --account-id {self.audit_accounts[0]}\n2. aws organizations register-delegated-administrator --service-principal config-multiaccountsetup.amazonaws.com --account-id {self.audit_accounts[0]}",
+        "1. Deregister the current delegated administrator(s).\n2. Register the audit account as a delegated administrator for both Config service principals:\n   aws organizations register-delegated-administrator --service-principal config.amazonaws.com --account-id {self.audit_accounts[0]}\n   aws organizations register-delegated-administrator --service-principal config-multiaccountsetup.amazonaws.com --account-id {self.audit_accounts[0]}",
+        "Register the audit account as the AWS Config delegated administrator for both the config.amazonaws.com and config-multiaccountsetup.amazonaws.com service principals, deregistering any other account first.",
+        "Ensure the audit account is registered as a delegated administrator for both Config service principals:\n1. aws organizations register-delegated-administrator --service-principal config.amazonaws.com --account-id {audit_account_id}\n2. aws organizations register-delegated-administrator --service-principal config-multiaccountsetup.amazonaws.com --account-id {audit_account_id}"
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-CONFIG-09",
+      "title": "Config Organization aggregator is in a valid status",
+      "service": "Config",
+      "account_type": "audit",
+      "severity": "MEDIUM",
+      "scope": "regional",
+      "resource_type": "AWS::Config::ConfigurationAggregator",
+      "description": "This check verifies whether Config Organization aggregator has a valid status. A value of FAILED indicates errors while moving data and value OUTDATED indicates the data is not the most recent.",
+      "check_logic": "Checks if all aggregator sources have a status of SUCCEEDED using describe-configuration-aggregator-sources-status API.",
+      "remediation_variants": [
+        "Create an organization configuration aggregator in at least one region using: aws configservice put-configuration-aggregator --configuration-aggregator-name organization-aggregator --organization-aggregation-source \"EnableAllRegions=true,RoleArn=arn:aws:iam::{self.account_id}:role/aws-service-role/config.amazonaws.com/AWSServiceRoleForConfigServiceRole\" --region <region>",
+        "Check the aggregator configuration in {org_aggregator_region} and ensure it has valid sources",
+        "Check the AWS Config logs for errors related to the aggregator sources. Ensure the aggregator has the necessary permissions to access the source accounts.",
+        "Bring every AWS Config organization aggregator source to LastUpdateStatus SUCCEEDED by granting the aggregator role access to the source accounts and Regions."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-CONFIG-10",
+      "title": "AWS Config recorder records the AI/ML resource types",
+      "service": "Config",
+      "account_type": "application",
+      "severity": "MEDIUM",
+      "scope": "regional",
+      "resource_type": "AWS::Config::ConfigurationRecorder",
+      "description": "This check verifies that the AWS Config configuration recorder in each Region records the 13 resource types the Security Hub AI Security Best Practices standard evaluates: AWS::Bedrock::DataSource, five AWS::BedrockAgentCore types (BrowserCustom, CodeInterpreterCustom, Gateway, Memory, Runtime) and seven AWS::SageMaker types (FeatureGroup, InferenceExperiment, Model, ModelExplainabilityJobDefinition, ModelQualityJobDefinition, MonitoringSchedule, NotebookInstance). Change-triggered controls on an unrecorded type return WARNING instead of a verdict, which reads as clean.",
+      "check_logic": "Call config:DescribeConfigurationRecorders and inspect each recorder's recordingGroup. ALL_SUPPORTED_RESOURCE_TYPES covers all 13. INCLUSION_BY_RESOURCE_TYPES must list all 13 in resourceTypes. EXCLUSION_BY_RESOURCE_TYPES must list none of the 13 in exclusionByResourceTypes.resourceTypes. Passes if any recorder covers all 13.",
+      "remediation_variants": [
+        "Update the configuration recorder to record all supported resource types, or add the missing AI/ML resource types to its inclusion list (or remove them from its exclusion list).",
+        "Record the missing AI/ML resource types in {region}, either by setting the recording strategy to all supported resource types or by adding them to recorder '{recorder_name}'"
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-CLOUDTRAIL-01",
+      "title": "An Organization trail is configured for the AWS Organization",
+      "service": "CloudTrail",
+      "account_type": "management",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::CloudTrail::Trail",
+      "description": "This check verifies that an organization trail is configured for your AWS Organization. It is important to have uniform logging strategy for your AWS environment. Organization trail logs all events for all AWS accounts in that organization and delivers logs to a single S3 bucket, CloudWatch Logs and Event Bridge. Organization trails are automatically applied to all member accounts in the organization. Member accounts can see the organization trail, but can't modify or delete it. Organization trail should be configured for all AWS regions even if you are not operating out of any region.",
+      "check_logic": "Check if at least one trail has IsOrganizationTrail set to true.",
+      "remediation_variants": [
+        "Create an organization trail in the management account using the AWS CLI command: aws cloudtrail create-trail --name org-trail --is-organization-trail --s3-bucket-name cloudtrail-logs-{self.account_id} --is-multi-region-trail --region {self.regions[0] if self.regions else 'us-east-1'}",
+        "Create a multi-region organization trail in the AWS Organizations management account."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-CLOUDTRAIL-02",
+      "title": "Organization trail is encrypted with KMS",
+      "service": "CloudTrail",
+      "account_type": "management",
+      "severity": "MEDIUM",
+      "scope": "regional",
+      "resource_type": "AWS::CloudTrail::Trail",
+      "description": "This check verifies that your organization trail is encrypted with a KMS key. Log files delivered by CloudTrail to your bucket should be encrypted by using SSE-KMS. This is selected by default in the console but can be altered by users. With SSE-KMS you create and manage the KMS key yourself with the ability to manage permissions on who can use the key. For a user to read log files they must have read permissions to the bucket and have permissions that allows decrypt permission on the key applied by the KMS key policy.",
+      "check_logic": "Check if organization trails have KmsKeyId configured.",
+      "remediation_variants": [
+        "Create an organization trail with KMS encryption in the management account using the AWS CLI command: aws cloudtrail create-trail --name org-trail --is-organization-trail --s3-bucket-name cloudtrail-logs-{self.account_id} --kms-key-id arn:aws:kms:{self.regions[0] if self.regions else 'us-east-1'}:{self.account_id}:key/YOUR_KMS_KEY_ID --is-multi-region-trail --region {self.regions[0] if self.regions else 'us-east-1'}",
+        "Update the organization trail '{trail_name}' to use KMS encryption using the AWS CLI command: aws cloudtrail update-trail --name {trail_name} --kms-key-id arn:aws:kms:{home_region}:{self.account_id}:key/YOUR_KMS_KEY_ID --region {home_region}",
+        "Set a customer managed KMS key on the organization trail so that delivered log files are encrypted with SSE-KMS."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-CLOUDTRAIL-03",
+      "title": "Organization trail has Log File validation enabled",
+      "service": "CloudTrail",
+      "account_type": "management",
+      "severity": "MEDIUM",
+      "scope": "regional",
+      "resource_type": "AWS::CloudTrail::Trail",
+      "description": "This check verifies that your organization trail has log file validation enabled. Validated log files are especially valuable in security and forensic investigations. CloudTrail log file integrity validation uses industry standard algorithms: SHA-256 for hashing and SHA-256 with RSA for digital signing. This makes it computationally unfeasible to modify, delete or forge CloudTrail log files without detection.",
+      "check_logic": "Check if organization trails have LogFileValidationEnabled set to true.",
+      "remediation_variants": [
+        "Create an organization trail with log file validation in the management account using the AWS CLI command: aws cloudtrail create-trail --name org-trail --is-organization-trail --s3-bucket-name cloudtrail-logs-{self.account_id} --enable-log-file-validation --is-multi-region-trail --region {self.regions[0] if self.regions else 'us-east-1'}",
+        "Update the organization trail '{trail_name}' to enable log file validation using the AWS CLI command: aws cloudtrail update-trail --name {trail_name} --enable-log-file-validation --region {home_region}",
+        "Enable log file integrity validation on the organization trail so that tampering with delivered log files is detectable."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-CLOUDTRAIL-04",
+      "title": "Organization Trail is a multi-region trail",
+      "service": "CloudTrail",
+      "account_type": "management",
+      "severity": "MEDIUM",
+      "scope": "regional",
+      "resource_type": "AWS::CloudTrail::Trail",
+      "description": "This check verifies whether the Organization trail is configured as a multi-region trail. This helps with visibility across your entire AWS environment, even for AWS Regions where you are not operating to ensure you detect any malicious and/or unauthorized activities.",
+      "check_logic": "Check if organization trails have IsMultiRegionTrail set to true.",
+      "remediation_variants": [
+        "Create a multi-region organization trail in the management account using the AWS CLI command: aws cloudtrail create-trail --name org-trail --is-organization-trail --s3-bucket-name cloudtrail-logs-{self.account_id} --is-multi-region-trail --region {self.regions[0] if self.regions else 'us-east-1'}",
+        "Update the organization trail '{trail_name}' to be a multi-region trail using the AWS CLI command: aws cloudtrail update-trail --name {trail_name} --is-multi-region-trail --region {home_region}",
+        "Convert the organization trail to a multi-region trail so that events from every AWS Region are captured."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-CLOUDTRAIL-05",
+      "title": "CloudTrail has CloudWatch Logs configuration",
+      "service": "CloudTrail",
+      "account_type": "management",
+      "severity": "MEDIUM",
+      "scope": "regional",
+      "resource_type": "AWS::CloudTrail::Trail",
+      "description": "This check verifies that CloudTrail has CloudWatch Logs configuration. CloudWatch Logs enables you to centralize the CloudTrail logs from all your AWS accounts and regions in the AWS Organization, to a single, highly scalable service. You can then easily view them, search them for specific error codes or patterns, filter them based on specific fields, or archive them securely for future analysis.",
+      "check_logic": "Check if trails have CloudWatchLogsLogGroupArn and CloudWatchLogsRoleArn configured.",
+      "remediation_variants": [
+        "Create a CloudTrail trail with CloudWatch Logs configuration using the AWS CLI command: aws cloudtrail create-trail --name trail-with-cloudwatch --s3-bucket-name cloudtrail-logs-{self.account_id} --cloud-watch-logs-log-group-arn arn:aws:logs:{self.regions[0] if self.regions else 'us-east-1'}:{self.account_id}:log-group:CloudTrail/Logs:* --cloud-watch-logs-role-arn arn:aws:iam::{self.account_id}:role/CloudTrail_CloudWatchLogs_Role",
+        "Configure CloudTrail '{trail_name}' to use CloudWatch Logs using the AWS CLI command: aws cloudtrail update-trail --name {trail_name} --cloud-watch-logs-log-group-arn arn:aws:logs:{home_region}:{self.account_id}:log-group:CloudTrail/Logs:* --cloud-watch-logs-role-arn arn:aws:iam::{self.account_id}:role/CloudTrail_CloudWatchLogs_Role",
+        "Set both CloudWatchLogsLogGroupArn and CloudWatchLogsRoleArn on the trail so that events are also delivered to CloudWatch Logs."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-CLOUDTRAIL-06",
+      "title": "Organization trail is configured to publish events from global services",
+      "service": "CloudTrail",
+      "account_type": "management",
+      "severity": "MEDIUM",
+      "scope": "regional",
+      "resource_type": "AWS::CloudTrail::Trail",
+      "description": "This check verifies that your organization trail is configured to publish event from AWS global services. The organization trail should capture events from global services such as AWS IAM, AWS STS and Amazon CloudFront. Trails created using CloudTrail console by default have global service event configured but if you are creating trail with AWS CLI, AWS SDKs, or CloudTrail API you have to specify to included global services events.",
+      "check_logic": "Check if organization trails have IncludeGlobalServiceEvents set to true.",
+      "remediation_variants": [
+        "Create an organization trail with global service events in the management account using the AWS CLI command: aws cloudtrail create-trail --name org-trail --is-organization-trail --s3-bucket-name cloudtrail-logs-{self.account_id} --include-global-service-events --is-multi-region-trail --region {self.regions[0] if self.regions else 'us-east-1'}",
+        "Update the organization trail '{trail_name}' to include global service events using the AWS CLI command: aws cloudtrail update-trail --name {trail_name} --include-global-service-events --region {home_region}",
+        "Enable global service events on the organization trail so that IAM, STS and CloudFront activity is captured."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-CLOUDTRAIL-07",
+      "title": "Organization trail is actively publishing events",
+      "service": "CloudTrail",
+      "account_type": "management",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::CloudTrail::Trail",
+      "description": "This check verifies that your organization trail is running and actively logging events. If a trail is modified to stop logging, accidently or by malicious user, you will not have visibility into any API activity across your AWS environment.",
+      "check_logic": "Check if organization trails have IsLogging set to true in their status.",
+      "remediation_variants": [
+        "Create an organization trail in the management account using the AWS CLI command: aws cloudtrail create-trail --name org-trail --is-organization-trail --s3-bucket-name cloudtrail-logs-{self.account_id} --is-multi-region-trail --region {self.regions[0] if self.regions else 'us-east-1'} && aws cloudtrail start-logging --name org-trail --region {self.regions[0] if self.regions else 'us-east-1'}",
+        "Start logging for the organization trail '{trail_name}' using the AWS CLI command: aws cloudtrail start-logging --name {trail_name} --region {home_region}",
+        "Start logging on the organization trail."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-CLOUDTRAIL-08",
+      "title": "Organization trail is publishing logs to destination S3 bucket",
+      "service": "CloudTrail",
+      "account_type": "management",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::CloudTrail::Trail",
+      "description": "This check verifies that last attempt to send CloudTrail logs to S3 bucket was successful. CloudTrail log files are an audit log of actions taken by an IAM identity or an AWS service. The integrity, completeness and availability of these logs is crucial for forensic and auditing purposes. By logging to a dedicated and centralized Amazon S3 bucket, you can enforce strict security controls, access, and segregation of duties.",
+      "check_logic": "Check if organization trails have LatestDeliveryTime within the last 24 hours.",
+      "remediation_variants": [
+        "Create an organization trail in the management account using the AWS CLI command: aws cloudtrail create-trail --name org-trail --is-organization-trail --s3-bucket-name cloudtrail-logs-{self.account_id} --is-multi-region-trail --region {self.regions[0] if self.regions else 'us-east-1'} && aws cloudtrail start-logging --name org-trail --region {self.regions[0] if self.regions else 'us-east-1'}",
+        "Check the CloudTrail configuration and S3 bucket permissions. Ensure the trail is active using: aws cloudtrail start-logging --name {trail_name} --region {home_region}",
+        "Confirm the trail is logging and that its S3 bucket policy allows CloudTrail to write objects, then verify a recent delivery time."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-CLOUDTRAIL-09",
+      "title": "Organization trail is publishing logs to CloudWatch Logs",
+      "service": "CloudTrail",
+      "account_type": "management",
+      "severity": "MEDIUM",
+      "scope": "regional",
+      "resource_type": "AWS::CloudTrail::Trail",
+      "description": "This check verifies that last attempt to send CloudTrail logs to CloudWatch Logs was successful. Successful delivery of CloudTrails logs to CloudWatch ensures later availability for monitoring. CloudTrail requires right permission to send log events to CloudWatch Logs.",
+      "check_logic": "Check if organization trails have LatestCloudWatchLogsDeliveryTime within the last 24 hours.",
+      "remediation_variants": [
+        "Create an organization trail with CloudWatch Logs delivery in the management account using the AWS CLI command: aws cloudtrail create-trail --name org-trail --is-organization-trail --s3-bucket-name cloudtrail-logs-{self.account_id} --cloud-watch-logs-log-group-arn arn:aws:logs:{self.regions[0] if self.regions else 'us-east-1'}:{self.account_id}:log-group:CloudTrail/Logs:* --cloud-watch-logs-role-arn arn:aws:iam::{self.account_id}:role/CloudTrail_CloudWatchLogs_Role --is-multi-region-trail --region {self.regions[0] if self.regions else 'us-east-1'}",
+        "Configure CloudTrail '{trail_name}' to use CloudWatch Logs using the AWS CLI command: aws cloudtrail update-trail --name {trail_name} --cloud-watch-logs-log-group-arn arn:aws:logs:{home_region}:{self.account_id}:log-group:CloudTrail/Logs:* --cloud-watch-logs-role-arn arn:aws:iam::{self.account_id}:role/CloudTrail_CloudWatchLogs_Role --region {home_region}",
+        "Check the CloudTrail configuration and CloudWatch Logs permissions. Ensure the trail is active using: aws cloudtrail start-logging --name {trail_name} --region {home_region}",
+        "Configure the organization trail with a CloudWatch Logs log group and role, and confirm the role can call CreateLogStream and PutLogEvents on that log group."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-CLOUDTRAIL-10",
+      "title": "Organization trail is configured to deliver Log file validation digest files to destination bucket",
+      "service": "CloudTrail",
+      "account_type": "management",
+      "severity": "MEDIUM",
+      "scope": "regional",
+      "resource_type": "AWS::CloudTrail::Trail",
+      "description": "This check verifies that log file validation digest files are being successfully delivered to a S3 bucket.",
+      "check_logic": "Check if organization trails have LatestDigestDeliveryTime within the last 24 hours.",
+      "remediation_variants": [
+        "Create an organization trail with log file validation in the management account using the AWS CLI command: aws cloudtrail create-trail --name org-trail --is-organization-trail --s3-bucket-name cloudtrail-logs-{self.account_id} --enable-log-file-validation --is-multi-region-trail --region {self.regions[0] if self.regions else 'us-east-1'}",
+        "Enable log file validation for the organization trail '{trail_name}' using the AWS CLI command: aws cloudtrail update-trail --name {trail_name} --enable-log-file-validation --region {home_region}",
+        "Check the CloudTrail configuration and S3 bucket permissions. Ensure the trail is active and log file validation is enabled using: aws cloudtrail update-trail --name {trail_name} --enable-log-file-validation --region {home_region} && aws cloudtrail start-logging --name {trail_name} --region {home_region}",
+        "Check the CloudTrail configuration and S3 bucket permissions. Ensure the trail is active using: aws cloudtrail start-logging --name {trail_name} --region {home_region}",
+        "Enable log file validation on the organization trail and confirm the destination bucket policy allows CloudTrail to write digest files."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-CLOUDTRAIL-11",
+      "title": "Organization trail Logs are delivered to a centralized S3 bucket in the Log Archive Account",
+      "service": "CloudTrail",
+      "account_type": "management",
+      "severity": "HIGH",
+      "scope": "global",
+      "resource_type": "AWS::CloudTrail::Trail",
+      "description": "This check verifies whether the corresponding S3 buckets that stores organization trail logs in created in Log Archive account. This separates the management and usage of CloudTrail log privileges. The Log Archive account is dedicated to ingesting and archiving all security-related logs and backups.",
+      "check_logic": "Check if organization trails are configured to deliver logs to S3 buckets owned by the Log Archive account by comparing the S3 bucket ARN with the provided Log Archive account IDs.",
+      "remediation_variants": [
+        "Create an organization trail with S3 bucket in the Log Archive account using the AWS CLI command: aws cloudtrail create-trail --name org-trail --is-organization-trail --s3-bucket-name aws-controltower-logs-{LOG_ARCHIVE_ACCOUNT_ID}-{REGION}",
+        "Update the organization trail '{trail_name}' to use an S3 bucket in the Log Archive account using the AWS CLI command: aws cloudtrail update-trail --name {trail_name} --s3-bucket-name {recommended_bucket_name}",
+        "Point the organization trail at an S3 bucket owned by the Log Archive account so that log storage is separated from log administration."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-CLOUDTRAIL-12",
+      "title": "Delegated Administrator set for CloudTrail",
+      "service": "CloudTrail",
+      "account_type": "management",
+      "severity": "MEDIUM",
+      "scope": "global",
+      "resource_type": "AWS::CloudTrail::Trail",
+      "description": "This check verifies whether CloudTrail service administration is delegated out of AWS Organization management account. The delegated administrator has permissions to create and manage analyzers with the AWS organization as the zone of trust.",
+      "check_logic": "Check if there is at least one delegated administrator for CloudTrail service.",
+      "remediation_variants": [
+        "Register a delegated administrator for CloudTrail using the AWS CLI command: aws organizations register-delegated-administrator --account-id ACCOUNT_ID --service-principal cloudtrail.amazonaws.com",
+        "Register a delegated administrator for the cloudtrail.amazonaws.com service principal from the AWS Organizations management account."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-CLOUDTRAIL-13",
+      "title": "The audit account is the Delegated Administrator set for CloudTrail",
+      "service": "CloudTrail",
+      "account_type": "management",
+      "severity": "HIGH",
+      "scope": "global",
+      "resource_type": "AWS::CloudTrail::Trail",
+      "description": "This check verifies whether CloudTrail delegated admin account is the audit account of your AWS organization. Audit account is dedicated to operating security services, monitoring AWS accounts, and automating security alerting and response. CloudTrail helps monitor API activities across all your AWS accounts and regions.",
+      "check_logic": "Check if the delegated administrator account matches any of the specified Audit account IDs.",
+      "remediation_variants": [
+        "Register an Audit account as delegated administrator for CloudTrail using the AWS CLI command: aws organizations register-delegated-administrator --account-id AUDIT_ACCOUNT_ID --service-principal cloudtrail.amazonaws.com",
+        "Deregister the current delegated administrator and register an Audit account as delegated administrator for CloudTrail using the AWS CLI commands: aws organizations deregister-delegated-administrator --account-id {admin_id} --service-principal cloudtrail.amazonaws.com && aws organizations register-delegated-administrator --account-id {audit_accounts[0]} --service-principal cloudtrail.amazonaws.com",
+        "Register the audit account as the delegated administrator for the cloudtrail.amazonaws.com service principal, deregistering any other account first."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-CLOUDTRAIL-14",
+      "title": "Organization trail selects Amazon Bedrock and AgentCore data events",
+      "service": "CloudTrail",
+      "account_type": "management",
+      "severity": "MEDIUM",
+      "scope": "global",
+      "resource_type": "AWS::CloudTrail::Trail",
+      "description": "This check verifies that the organization trail's advanced event selectors capture data events for every published Amazon Bedrock and Amazon Bedrock AgentCore resource type (32 types: 18 AWS::Bedrock and 14 AWS::BedrockAgentCore), so AI data-plane activity such as model invocation, guardrail application, knowledge base retrieval and agent runtime calls is logged org-wide and a member account cannot opt out. A trail that logs only management events passes every other CloudTrail check while capturing none of this activity.",
+      "check_logic": "For each organization trail call cloudtrail:GetEventSelectors with the TrailARN in its HomeRegion. Collect resources.type Equals values from AdvancedEventSelectors whose eventCategory equals Data. Passes if all 32 Bedrock and BedrockAgentCore types are present. Fails listing the missing types, or if only basic EventSelectors are configured.",
+      "remediation_variants": [
+        "Create an organization trail in the management account, then add advanced event selectors for the Bedrock and Bedrock AgentCore data event resource types",
+        "Add advanced event selectors to the organization trail for each Amazon Bedrock and Bedrock AgentCore data event resource type. Data events incur additional CloudTrail charges.",
+        "Replace the basic event selectors on {trail_arn} with advanced event selectors that name the Bedrock and Bedrock AgentCore data event resource types"
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-GUARDDUTY-01",
+      "title": "GuardDuty detector exists",
+      "service": "GuardDuty",
+      "account_type": "application",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::GuardDuty::Detector",
+      "description": "This check verifies that an GuardDuty detector exists in the AWS Region. A detector is a resource that represents the GuardDuty service and should be present in all AWS member account and AWS Region so that GuardDuty can generate findings about unauthorized or unusual activity even in those Regions that you may not be using actively.",
+      "check_logic": "Get detector_id in each Region. Check fails if there is no detector_id",
+      "remediation_variants": [
+        "Enable GuardDuty in {region}"
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-GUARDDUTY-02",
+      "title": "GuardDuty finding frequency is set",
+      "service": "GuardDuty",
+      "account_type": "application",
+      "severity": "LOW",
+      "scope": "regional",
+      "resource_type": "AWS::GuardDuty::Detector",
+      "description": "This check verifies that the GuardDuty finding frequency is set as per your organization requirement. This determines how often updates to active findings are exported to EventBridge, S3 (optional) and Detective (optional). By default, updated findings are exported every 6 hours but you can set to every 15 minutes or 1 hour.",
+      "check_logic": "Get detector details in each Region. Check value of FindingPublishingFrequency.",
+      "remediation_variants": [
+        "Check GuardDuty permissions and configuration",
+        "Set GuardDuty finding frequency to FIFTEEN_MINUTES, ONE_HOUR, or SIX_HOURS",
+        "Enable GuardDuty in {region}",
+        "Set the GuardDuty finding publishing frequency to FIFTEEN_MINUTES, ONE_HOUR, or SIX_HOURS in every enabled Region."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-GUARDDUTY-03",
+      "title": "GuardDuty detector is enabled",
+      "service": "GuardDuty",
+      "account_type": "application",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::GuardDuty::Detector",
+      "description": "This check verifies that the GuardDuty detector in the AWS account and AWS region is enabled. Detector represents GuardDuty service in the AWS account and specific region, if disabled will not provided threat intelligence service.",
+      "check_logic": "Get detector details in each Region. Check value of FindingPublishingFrequency.",
+      "remediation_variants": [
+        "Check GuardDuty permissions and configuration",
+        "Enabled GuardDuty",
+        "Enable GuardDuty in {region}",
+        "Enable the GuardDuty detector in every enabled Region."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-GUARDDUTY-04",
+      "title": "GuardDuty DNS logs enabled",
+      "service": "GuardDuty",
+      "account_type": "application",
+      "severity": "MEDIUM",
+      "scope": "regional",
+      "resource_type": "AWS::GuardDuty::Detector",
+      "description": "This check verifies that GuardDuty has DNS logs as one of the log sources, enabled. If you use AWS DNS resolvers for your Amazon EC2 instances (the default setting), then GuardDuty can access and process your request and response DNS logs through the internal AWS DNS resolvers.",
+      "check_logic": "Get detector details in each Region. Check if DNS logs are enabled in the Features array.",
+      "remediation_variants": [
+        "Check GuardDuty permissions and configuration",
+        "Enable DNS logs as a data source for GuardDuty in {region}",
+        "Enable GuardDuty in {region}",
+        "Enable DNS logs as a GuardDuty data source in every enabled Region."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-GUARDDUTY-05",
+      "title": "GuardDuty VPC flow logs enabled",
+      "service": "GuardDuty",
+      "account_type": "application",
+      "severity": "MEDIUM",
+      "scope": "regional",
+      "resource_type": "AWS::GuardDuty::Detector",
+      "description": "This check verifies that GuardDuty has VPC flow logs as one of the log sources, enabled.GuardDuty analyzes your VPC flow logs from Amazon EC2 instances within your account. It consumes VPC flow log events directly from the VPC Flow Logs feature through an independent and duplicated stream of flow logs.",
+      "check_logic": "Get detector details in each Region. Check if VPC Flow logs are enabled in the Features array.",
+      "remediation_variants": [
+        "Check GuardDuty permissions and configuration",
+        "Enable VPC flow logs as a data source for GuardDuty in {region}",
+        "Enable GuardDuty in {region}",
+        "Enable VPC flow logs as a GuardDuty data source in every enabled Region."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-GUARDDUTY-06",
+      "title": "GuardDuty S3 protection enabled",
+      "service": "GuardDuty",
+      "account_type": "application",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::GuardDuty::Detector",
+      "description": "This check verifies that GuardDuty has S3 protection enabled. GuardDuty provides enhanced visibility through S3 protection. GuardDuty monitors both AWS CloudTrail management events and AWS CloudTrail S3 data events to identify potential threats in your Amazon S3 resources.",
+      "check_logic": "Get detector details in each Region. Check if S3 protection is enabled in the Features array.",
+      "remediation_variants": [
+        "Check GuardDuty permissions and configuration",
+        "Enable S3 protection for GuardDuty in {region} to monitor CloudTrail management and S3 data events",
+        "Enable GuardDuty in {region}",
+        "Enable S3 protection for GuardDuty in every enabled Region so that CloudTrail management events and S3 data events are monitored."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-GUARDDUTY-07",
+      "title": "GuardDuty EKS protection enabled",
+      "service": "GuardDuty",
+      "account_type": "application",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::GuardDuty::Detector",
+      "description": "This check verifies that GuardDuty has EKS protection enabled. EKS Audit Log Monitoring helps you detect potentially suspicious activities in your EKS clusters within Amazon Elastic Kubernetes Service. It consumes Kubernetes audit log events directly from the Amazon EKS control plane logging feature through an independent and duplicated stream of audit logs.",
+      "check_logic": "Get detector details in each Region. Check if EKS protection is enabled in the Features array.",
+      "remediation_variants": [
+        "Check GuardDuty permissions and configuration",
+        "Enable EKS protection for GuardDuty in {region} to monitor Kubernetes audit logs for suspicious activities",
+        "Enable GuardDuty in {region}",
+        "Enable EKS Audit Log Monitoring for GuardDuty in every enabled Region."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-GUARDDUTY-08",
+      "title": "GuardDuty CloudTrail logs enabled",
+      "service": "GuardDuty",
+      "account_type": "application",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::GuardDuty::Detector",
+      "description": "This check verifies that GuardDuty has CloudTrail event and management logs as one of the feature, enabled. GuardDuty consumes CloudTrail management events directly from CloudTrail through an independent and duplicated stream of events and analyzes the CloudTrail event logs.",
+      "check_logic": "Get detector details in each Region. Check if CloudTrail logs are enabled in the Features array.",
+      "remediation_variants": [
+        "Check GuardDuty permissions and configuration",
+        "Enable CloudTrail event and management logs for GuardDuty in {region} to monitor for suspicious API activity",
+        "Enable GuardDuty in {region}",
+        "Enable CloudTrail event and management logs for GuardDuty in every enabled Region."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-GUARDDUTY-09",
+      "title": "GuardDuty malware protection for EBS enabled",
+      "service": "GuardDuty",
+      "account_type": "application",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::GuardDuty::Detector",
+      "description": "This check verifies that GuardDuty malware protection for EBS is enabled. Malware Protection for EC2 helps you detect the potential presence of malware by scanning the Amazon EBS volumes that are attached to the Amazon EC2 instances and container workloads.",
+      "check_logic": "Get detector details in each Region. Check if malware protection for EBS is enabled in the Features array.",
+      "remediation_variants": [
+        "Check GuardDuty permissions and configuration",
+        "Enable malware protection for EBS in GuardDuty in {region} to scan EC2 instances and container workloads for malware",
+        "Enable GuardDuty in {region}",
+        "Enable Malware Protection for EBS in GuardDuty in every enabled Region."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-GUARDDUTY-10",
+      "title": "GuardDuty RDS protection enabled",
+      "service": "GuardDuty",
+      "account_type": "application",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::GuardDuty::Detector",
+      "description": "This check verifies that GuardDuty RDS protection is enabled. RDS Protection in Amazon GuardDuty analyzes and profiles RDS login activity for potential access threats to Amazon Aurora databases and Amazon RDS for PostgreSQL.",
+      "check_logic": "Get detector details in each Region. Check if RDS protection is enabled in the Features array.",
+      "remediation_variants": [
+        "Check GuardDuty permissions and configuration",
+        "Enable RDS protection for GuardDuty in {region} to monitor login activity for potential threats to Aurora and RDS for PostgreSQL databases",
+        "Enable GuardDuty in {region}",
+        "Enable RDS Protection for GuardDuty in every enabled Region."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-GUARDDUTY-11",
+      "title": "GuardDuty EKS runtime protection enabled",
+      "service": "GuardDuty",
+      "account_type": "application",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::GuardDuty::Detector",
+      "description": "This check verifies that GuardDuty EKS runtime (original) or runtime protection is enabled. Runtime Monitoring observes and analyzes operating system-level, networking, and file events to help you detect potential threats in specific AWS workloads",
+      "check_logic": "Get detector details in each Region. Check if EKS runtime monitoring or runtime monitoring is enabled in the Features array.",
+      "remediation_variants": [
+        "Check GuardDuty permissions and configuration",
+        "Enable Runtime Monitoring for GuardDuty in {region} to monitor operating system-level, networking, and file events in workloads",
+        "Enable GuardDuty in {region}",
+        "Enable Runtime Monitoring for GuardDuty in every enabled Region."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-GUARDDUTY-12",
+      "title": "GuardDuty Lambda protection enabled",
+      "service": "GuardDuty",
+      "account_type": "application",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::GuardDuty::Detector",
+      "description": "This check verifies that GuardDuty Lambda protection is enabled. Lambda Protection helps identify potential security threats when an AWS Lambda function gets invoked in the AWS environment.",
+      "check_logic": "Get detector details in each Region. Check if Lambda protection is enabled in the Features array.",
+      "remediation_variants": [
+        "Check GuardDuty permissions and configuration",
+        "Enable Lambda protection for GuardDuty in {region} to identify potential security threats in Lambda function invocations",
+        "Enable GuardDuty in {region}",
+        "Enable Lambda Protection for GuardDuty in every enabled Region."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-GUARDDUTY-13",
+      "title": "GuardDuty service administration delegated",
+      "service": "GuardDuty",
+      "account_type": "management",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::GuardDuty::Detector",
+      "description": "This check verifies whether GuardDuty service administration for the AWS Organization is delegated. Centralized management of GuardDuty across the organization improves security visibility and control.",
+      "check_logic": "Check if GuardDuty is configured with a delegated administrator using GuardDuty list-organization-admin-accounts API.",
+      "remediation_variants": [
+        "Delegate GuardDuty administration to a security account using the Organizations service in {region}",
+        "Delegate GuardDuty administration to a security account other than the management account in {region}",
+        "Check the status of the delegated administrator account in {region}",
+        "Enable GuardDuty in {region}",
+        "Delegate GuardDuty administration to a security account other than the organization management account in every enabled Region."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-GUARDDUTY-14",
+      "title": "GuardDuty delegated admin is audit account",
+      "service": "GuardDuty",
+      "account_type": "management",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::GuardDuty::Detector",
+      "description": "This check verifies whether GuardDuty delegated admin account is the audit account of your AWS organization. The audit account is dedicated to operating security services, monitoring AWS accounts, and automating security alerting and response. GuardDuty helps monitor resources for unusual and suspicious activities.",
+      "check_logic": "Check if GuardDuty delegated administrator is the audit account using GuardDuty list-organization-admin-accounts API.",
+      "remediation_variants": [
+        "Delegate GuardDuty administration to the audit account ({audit_account_id}) using the Organizations service in {region}",
+        "Delegate GuardDuty administration to the audit account ({audit_account_id}) in {region}",
+        "Check the status of the delegated administrator account in {region}",
+        "Enable GuardDuty in {region}",
+        "Delegate GuardDuty administration to the audit account in every enabled Region."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-GUARDDUTY-15",
+      "title": "GuardDuty auto-enablement configured",
+      "service": "GuardDuty",
+      "account_type": "audit",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::GuardDuty::Detector",
+      "description": "This check verifies whether auto-enablement configuration for GuardDuty is enabled for member accounts of the AWS Organization. This ensures that all existing and new member accounts will have GuardDuty monitoring.",
+      "check_logic": "Check if GuardDuty AutoEnableOrganizationMembers is set to ALL using describe-organization-configuration API.",
+      "remediation_variants": [
+        "Set AutoEnableOrganizationMembers to ALL in {region} to ensure GuardDuty is enabled for all organization members",
+        "This check must be run from the GuardDuty delegated administrator account. Verify that this account is the delegated admin for GuardDuty in this region.",
+        "Enable GuardDuty in {region}",
+        "Set AutoEnableOrganizationMembers to ALL in every enabled Region so that GuardDuty is enabled for all organization members."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-GUARDDUTY-16",
+      "title": "GuardDuty member account limit not reached",
+      "service": "GuardDuty",
+      "account_type": "audit",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::GuardDuty::Detector",
+      "description": "This check verifies whether the maximum number of allowed member accounts are already associated with the delegated administrator account for the AWS Organization. Reaching the limit prevents adding new accounts to GuardDuty monitoring.",
+      "check_logic": "Check if MemberAccountLimitReached is false using describe-organization-configuration API.",
+      "remediation_variants": [
+        "Contact AWS Support to request an increase in the GuardDuty member account limit for {region}",
+        "Verify that GuardDuty is the delegated admin in this Region and run the check again.",
+        "Enable GuardDuty in {region}",
+        "Contact AWS Support to request an increase in the GuardDuty member account limit for the affected Region."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-GUARDDUTY-17",
+      "title": "GuardDuty EKS addon management enabled",
+      "service": "GuardDuty",
+      "account_type": "application",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::GuardDuty::Detector",
+      "description": "This check verifies that GuardDuty has EKS addon management enabled. EKS addon management allows GuardDuty to automatically deploy and manage the security agent on your EKS clusters, simplifying the setup and maintenance of runtime monitoring for Kubernetes workloads.",
+      "check_logic": "Get detector details in each Region. Check if EKS_ADDON_MANAGEMENT is enabled in the RUNTIME_MONITORING feature's AdditionalConfiguration.",
+      "remediation_variants": [
+        "Check GuardDuty permissions and configuration",
+        "Enable EKS addon management in the Runtime Monitoring configuration for GuardDuty in {region}",
+        "Enable GuardDuty in {region}",
+        "Enable EKS addon management in the GuardDuty Runtime Monitoring configuration in every enabled Region."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-GUARDDUTY-18",
+      "title": "GuardDuty ECS Fargate agent management enabled",
+      "service": "GuardDuty",
+      "account_type": "application",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::GuardDuty::Detector",
+      "description": "This check verifies that GuardDuty has ECS Fargate agent management enabled. ECS Fargate agent management allows GuardDuty to automatically deploy and manage the security agent on your ECS Fargate tasks, simplifying the setup and maintenance of runtime monitoring for containerized workloads.",
+      "check_logic": "Get detector details in each Region. Check if ECS_FARGATE_AGENT_MANAGEMENT is enabled in the RUNTIME_MONITORING feature's AdditionalConfiguration.",
+      "remediation_variants": [
+        "Check GuardDuty permissions and configuration",
+        "Enable ECS Fargate agent management in the Runtime Monitoring configuration for GuardDuty in {region}",
+        "Enable GuardDuty in {region}",
+        "Enable ECS Fargate agent management in the GuardDuty Runtime Monitoring configuration in every enabled Region."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-GUARDDUTY-19",
+      "title": "GuardDuty EC2 agent management enabled",
+      "service": "GuardDuty",
+      "account_type": "application",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::GuardDuty::Detector",
+      "description": "This check verifies that GuardDuty has EC2 agent management enabled. EC2 agent management allows GuardDuty to automatically deploy and manage the security agent on your EC2 instances, simplifying the setup and maintenance of runtime monitoring for EC2 workloads.",
+      "check_logic": "Get detector details in each Region. Check if EC2_AGENT_MANAGEMENT is enabled in the RUNTIME_MONITORING feature's AdditionalConfiguration.",
+      "remediation_variants": [
+        "Check GuardDuty permissions and configuration",
+        "Enable EC2 agent management in the Runtime Monitoring configuration for GuardDuty in {region}",
+        "Enable GuardDuty in {region}",
+        "Enable EC2 agent management in the GuardDuty Runtime Monitoring configuration in every enabled Region."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-GUARDDUTY-20",
+      "title": "GuardDuty S3 data events auto-enablement configured",
+      "service": "GuardDuty",
+      "account_type": "audit",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::GuardDuty::Detector",
+      "description": "This check verifies whether S3 data events are configured for auto-enablement in GuardDuty for all member accounts. S3 data events provide visibility into object-level API operations, enhancing threat detection for S3 buckets.",
+      "check_logic": "Check if S3_DATA_EVENTS feature is configured with AutoEnable set to ALL.",
+      "remediation_variants": [
+        "Verify that GuardDuty is the delegated admin in this Region and run the check again.",
+        "Configure S3 data events auto-enablement for all accounts in {region} by setting AutoEnable to ALL",
+        "Enable S3 data events feature and configure auto-enablement for all accounts in {region}",
+        "Enable GuardDuty in {region}",
+        "Set AutoEnable to ALL for the GuardDuty S3_DATA_EVENTS feature in every enabled Region."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-GUARDDUTY-21",
+      "title": "GuardDuty EBS Malware Protection auto-enablement configured",
+      "service": "GuardDuty",
+      "account_type": "audit",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::GuardDuty::Detector",
+      "description": "This check verifies whether EBS Malware Protection is configured for auto-enablement in GuardDuty for all member accounts. EBS Malware Protection scans EBS volumes for malware when GuardDuty detects a potential threat, helping to identify and remediate malware infections in your AWS environment.",
+      "check_logic": "Check if EBS_MALWARE_PROTECTION feature is configured with AutoEnable set to ALL.",
+      "remediation_variants": [
+        "Verify that GuardDuty is the delegated admin in this Region and run the check again.",
+        "Configure EBS Malware Protection auto-enablement for all accounts in {region} by setting AutoEnable to ALL",
+        "Enable EBS Malware Protection feature and configure auto-enablement for all accounts in {region}",
+        "Enable GuardDuty in {region}",
+        "Set AutoEnable to ALL for the GuardDuty EBS_MALWARE_PROTECTION feature in every enabled Region."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-GUARDDUTY-22",
+      "title": "GuardDuty EKS Audit Logs auto-enablement configured",
+      "service": "GuardDuty",
+      "account_type": "audit",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::GuardDuty::Detector",
+      "description": "This check verifies whether EKS Audit Logs are configured for auto-enablement in GuardDuty for all member accounts. EKS Audit Logs monitoring analyzes Kubernetes audit logs to detect potentially suspicious activities in Amazon EKS clusters.",
+      "check_logic": "Check if EKS_AUDIT_LOGS feature is configured with AutoEnable set to ALL.",
+      "remediation_variants": [
+        "Verify that GuardDuty is the delegated admin in this Region and run the check again.",
+        "Configure EKS Audit Logs auto-enablement for all accounts in {region} by setting AutoEnable to ALL",
+        "Enable EKS Audit Logs feature and configure auto-enablement for all accounts in {region}",
+        "Enable GuardDuty in {region}",
+        "Set AutoEnable to ALL for the GuardDuty EKS_AUDIT_LOGS feature in every enabled Region."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-GUARDDUTY-23",
+      "title": "GuardDuty Runtime Monitoring auto-enablement configured",
+      "service": "GuardDuty",
+      "account_type": "audit",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::GuardDuty::Detector",
+      "description": "This check verifies whether Runtime Monitoring and its components (ECS Fargate Agent Management, EC2 Agent Management, and EKS Addon Management) are configured for auto-enablement in GuardDuty for all member accounts. Runtime Monitoring provides threat detection for runtime behavior of resources, helping to identify malicious activities.",
+      "check_logic": "Check if RUNTIME_MONITORING feature and its components are configured with AutoEnable set to ALL.",
+      "remediation_variants": [
+        "Verify that GuardDuty is the delegated admin in this Region and run the check again.",
+        "Enable Runtime Monitoring feature and configure auto-enablement for all accounts in {region}",
+        "Configure Runtime Monitoring auto-enablement for all accounts in {region} by setting AutoEnable to ALL",
+        "Configure all required Runtime Monitoring components in {region}",
+        "Set AutoEnable to ALL for all Runtime Monitoring components in {region}",
+        "Enable GuardDuty in {region}",
+        "Set AutoEnable to ALL for the GuardDuty RUNTIME_MONITORING feature and for its ECS_FARGATE_AGENT_MANAGEMENT, EC2_AGENT_MANAGEMENT, and EKS_ADDON_MANAGEMENT components in every enabled Region."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-GUARDDUTY-24",
+      "title": "GuardDuty Lambda Network Logs auto-enablement configured",
+      "service": "GuardDuty",
+      "account_type": "audit",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::GuardDuty::Detector",
+      "description": "This check verifies whether Lambda Network Logs are configured for auto-enablement in GuardDuty for all member accounts. Lambda Network Logs monitoring analyzes VPC flow logs for Lambda functions to detect potentially suspicious network activity.",
+      "check_logic": "Check if LAMBDA_NETWORK_LOGS feature is configured with AutoEnable set to ALL.",
+      "remediation_variants": [
+        "Verify that GuardDuty is the delegated admin in this Region and run the check again.",
+        "Configure Lambda Network Logs auto-enablement for all accounts in {region} by setting AutoEnable to ALL",
+        "Enable Lambda Network Logs feature and configure auto-enablement for all accounts in {region}",
+        "Enable GuardDuty in {region}",
+        "Set AutoEnable to ALL for the GuardDuty LAMBDA_NETWORK_LOGS feature in every enabled Region."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-GUARDDUTY-25",
+      "title": "GuardDuty RDS Login Events auto-enablement configured",
+      "service": "GuardDuty",
+      "account_type": "audit",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::GuardDuty::Detector",
+      "description": "This check verifies whether RDS Login Events are configured for auto-enablement in GuardDuty for all member accounts. RDS Login Events monitoring analyzes database login activity to detect potentially suspicious login attempts to RDS databases.",
+      "check_logic": "Check if RDS_LOGIN_EVENTS feature is configured with AutoEnable set to ALL.",
+      "remediation_variants": [
+        "Verify that GuardDuty is the delegated admin in this Region and run the check again.",
+        "Configure RDS Login Events auto-enablement for all accounts in {region} by setting AutoEnable to ALL",
+        "Enable RDS Login Events feature and configure auto-enablement for all accounts in {region}",
+        "Enable GuardDuty in {region}",
+        "Set AutoEnable to ALL for the GuardDuty RDS_LOGIN_EVENTS feature in every enabled Region."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-GUARDDUTY-26",
+      "title": "GuardDuty AI Protection auto-enablement configured",
+      "service": "GuardDuty",
+      "account_type": "audit",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::GuardDuty::Detector",
+      "description": "This check verifies that GuardDuty AI Protection is configured to be automatically enabled for all accounts in the organization. AI Protection analyzes Amazon Bedrock, Bedrock AgentCore and SageMaker AI data events and management events to detect misuse of AI resources. When the delegated administrator sets AutoEnable to ALL, every existing member account and every account that joins later is covered without per-account action.",
+      "check_logic": "Check if AI_PROTECTION feature in the GuardDuty organization configuration has AutoEnable set to ALL.",
+      "remediation_variants": [
+        "Enable GuardDuty in {region}",
+        "In the GuardDuty delegated administrator account, set AI Protection auto-enablement to ALL for the organization in every enabled Region.",
+        "Verify that GuardDuty is the delegated admin in this Region and run the check again.",
+        "Configure AI Protection auto-enablement for all accounts in {region} by setting AutoEnable to ALL",
+        "Enable the AI Protection feature and configure auto-enablement for all accounts in {region}"
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-SECURITYHUB-01",
+      "title": "Security Hub enabled account level standards exist",
+      "service": "SecurityHub",
+      "account_type": "application",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::SecurityHub::Hub",
+      "description": "This check verifies whether a list of enabled Security Hub standards for the current AWS account exists.",
+      "check_logic": "Check evaluates if there are any standards enabled in the AWS account and AWS region. Check PASS if there are any standards enabled.",
+      "remediation_variants": [
+        "Enable Security Hub in at least one region",
+        "Enable Security Hub in this region. In the AWS console, navigate to Security Hub and enable the service. Alternatively, use the AWS CLI command: aws securityhub enable-security-hub --region {region}",
+        "Enable Security Hub standards for this account. In the Security Hub console, navigate to Settings > Standards and enable the required standards. Alternatively, use the AWS CLI command: aws securityhub batch-enable-standards --standards-subscription-requests 'StandardsArn=arn:aws:securityhub:{region}::standards/aws-foundational-security-best-practices/v/1.0.0' --region {region}"
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-SECURITYHUB-02",
+      "title": "Security Hub auto-enable new standards is enabled",
+      "service": "SecurityHub",
+      "account_type": "audit",
+      "severity": "MEDIUM",
+      "scope": "regional",
+      "resource_type": "AWS::SecurityHub::Hub",
+      "description": "This check verifies whether Security Hub is configured to auto-enable new security standards as they are added to existing standards. This will ensure that as existing standards are updated with new controls, the AWS account gets evaluated on those new controls.",
+      "check_logic": "Check evaluates if Security Hub describe organization configuration has AutoEnableStandards set to true.",
+      "remediation_variants": [
+        "Ensure Security Hub is enabled and this account has organization admin permissions",
+        "Enable auto-enable new controls in Security Hub. In the Security Hub console, navigate to Settings > General > Configuration > Auto-enable new controls, and enable this setting. Alternatively, use the AWS CLI command: aws securityhub update-organization-configuration --auto-enable --auto-enable-standards DEFAULT --region {region}",
+        "Turn on auto-enable new controls in the Security Hub organization configuration in every enabled Region."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-SECURITYHUB-03",
+      "title": "Security Hub administration for the account matches delegated administrator",
+      "service": "SecurityHub",
+      "account_type": "management",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::SecurityHub::Hub",
+      "description": "This check verifies whether Security Hub service administration for the AWS account is set to AWS Organization delegated admin account for Security Hub.",
+      "check_logic": "Check evaluates securityhub list-organization-admin-accounts and organizations list-delegated-administrators --service-principal securityhub.amazonaws.com. Check PASS if AccountID and ID returned are the same.",
+      "remediation_variants": [
+        "Register a delegated administrator for Security Hub. In the AWS Console, navigate to Organizations, go to Services, find Security Hub, and register a delegated administrator. Alternatively, use the AWS CLI command: aws organizations register-delegated-administrator --account-id [AUDIT_ACCOUNT_ID] --service-principal securityhub.amazonaws.com",
+        "Enable a Security Hub administrator account. In the AWS Console, navigate to Security Hub in the management account, go to Settings > General, and set the administrator account. Alternatively, use the AWS CLI command: aws securityhub enable-organization-admin-account --admin-account-id [ADMIN_ID]",
+        "Update the Security Hub delegated administrator and organization admin account to match. First, deregister the current delegated administrator using: aws organizations deregister-delegated-administrator --account-id {delegated_admin_id} --service-principal securityhub.amazonaws.com\nThen, register the correct account as the delegated administrator using: aws organizations register-delegated-administrator --account-id [CORRECT_ACCOUNT_ID] --service-principal securityhub.amazonaws.com\nFinally, enable the same account as the Security Hub administrator using: aws securityhub enable-organization-admin-account --admin-account-id [CORRECT_ACCOUNT_ID]",
+        "Register one account as both the Organizations delegated administrator for securityhub.amazonaws.com and the Security Hub organization admin account."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-SECURITYHUB-04",
+      "title": "Security Hub central configuration is enabled",
+      "service": "SecurityHub",
+      "account_type": "audit",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::SecurityHub::Hub",
+      "description": "This check verifies whether Security Hub is configured for central configuration. Central configuration allows the delegated administrator to manage Security Hub, standards, and controls across all organization accounts from a single location.",
+      "check_logic": "Check evaluates if Security Hub organization configuration has ConfigurationType set to CENTRAL and Status set to ENABLED in the delegated administrator account in all regions.",
+      "remediation_variants": [
+        "Configure Security Hub with central configuration. In the Security Hub delegated admin account, navigate to Settings > General > Configuration and select 'Centrally manage Security Hub across all accounts in your organization'. Alternatively, use the AWS CLI command: aws securityhub update-organization-configuration --organization-configuration ConfigurationType=CENTRAL --region {region}",
+        "Switch the Security Hub organization configuration to central configuration in the delegated administrator account in every enabled Region."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-SECURITYHUB-05",
+      "title": "Security Hub integration with findings generating products",
+      "service": "SecurityHub",
+      "account_type": "audit",
+      "severity": "MEDIUM",
+      "scope": "regional",
+      "resource_type": "AWS::SecurityHub::Hub",
+      "description": "This check verifies whether Security Hub has expected integration with AWS services and third party products to ingest security findings.",
+      "check_logic": "Check looks in audit account to evaluate see what types of findings are being ingested. PASS if there are any products listed.",
+      "remediation_variants": [
+        "Enable Security Hub in region {region} first. Use the AWS CLI command: aws securityhub enable-security-hub --region {region}, then configure product integrations.",
+        "Enable integrations with security findings generating products. In the Security Hub console, navigate to Integrations and enable relevant AWS services like GuardDuty, Inspector, Macie, etc. Alternatively, use the AWS CLI command: aws securityhub enable-import-findings-for-product --product-arn [PRODUCT_ARN] --region {region}"
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-SECURITYHUB-06",
+      "title": "Security Hub administration for the AWS Organization has a delegated administrator",
+      "service": "SecurityHub",
+      "account_type": "management",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::Organizations::Account",
+      "description": "This check verifies whether Security Hub service administration for the AWS Organization is set to AWS Organization delegated admin account for Security Hub.",
+      "check_logic": "Check evaluates securityhub list-organization-admin-accounts and organizations list-delegated-administrators --service-principal securityhub.amazonaws.com. Check PASS if AccountID and ID returned are the same.",
+      "remediation_variants": [
+        "Configure a Security Hub delegated administrator account. In the management account, use the AWS CLI command: aws securityhub enable-organization-admin-account --admin-account-id [AUDIT_ACCOUNT_ID] --region {region}",
+        "Ensure the same account is used as both the Security Hub admin and the Organizations delegated admin. First, remove the current delegated admin using: aws organizations deregister-delegated-administrator --account-id {org_admin_id} --service-principal securityhub.amazonaws.comThen, set the Security Hub admin account as the delegated admin: aws organizations register-delegated-administrator --account-id {sh_admin_id} --service-principal securityhub.amazonaws.com",
+        "Delegate Security Hub administration for the organization to the audit account, and register that same account as the Organizations delegated administrator for securityhub.amazonaws.com."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-SECURITYHUB-07",
+      "title": "Security Hub delegated admin account is the audit account",
+      "service": "SecurityHub",
+      "account_type": "management",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::SecurityHub::Hub",
+      "description": "This check verifies whether Security Hub delegated admin account is the audit account of your AWS organization. Audit account is dedicated to operating security services, monitoring AWS accounts, and automating security alerting and response. AWS Security Hub provides a comprehensive view of the security state in AWS and helps assess AWS environment against security industry standards and best practices.",
+      "check_logic": "Check evaluates value from organizations list-delegated-administrators --service-principal securityhub.amazonaws.com to ensure DelegatedAdministrators ID matches audit account ID passed via flag.",
+      "remediation_variants": [
+        "Register the audit account {audit_account_id} as the Security Hub delegated administrator. In the AWS Console, navigate to Security Hub in the management account, go to Settings > General, and set the delegated administrator. Alternatively, use the AWS CLI command: aws organizations register-delegated-administrator --account-id {audit_account_id} --service-principal securityhub.amazonaws.com --region {region}",
+        "Update the Security Hub delegated administrator to be the audit account {audit_account_id}. First, deregister the current delegated administrator using: aws organizations deregister-delegated-administrator --account-id {delegated_admin_id} --service-principal securityhub.amazonaws.com --region {region}\nThen, register the audit account as the delegated administrator using: aws organizations register-delegated-administrator --account-id {audit_account_id} --service-principal securityhub.amazonaws.com --region {region}",
+        "Register the audit account as the Organizations delegated administrator for securityhub.amazonaws.com."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-SECURITYHUB-08",
+      "title": "All active organization accounts are Security Hub members",
+      "service": "SecurityHub",
+      "account_type": "audit",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::SecurityHub::Hub",
+      "description": "This check verifies whether all active members accounts of the AWS Organization are Security Hub members. Security Hub provides comprehensive security state and should include all AWS accounts.",
+      "check_logic": "Compare the outputs of organizations list-accounts and securityhub list-members. Make sure that the list includes all accounts, excluding the Security Hub admin (audit account) which is not considered a member.",
+      "remediation_variants": [
+        "Add the missing accounts as Security Hub members in region {region}. In the AWS Console, navigate to Security Hub in the audit account, go to Settings > Accounts, and add the missing accounts. Alternatively, use the AWS CLI command: aws securityhub create-members --account-details 'AccountId={missing_accounts_list.replace(', ', ',AccountId=')}' --region {region}",
+        "Add every active organization account as a Security Hub member in the delegated administrator account in each enabled Region."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-SECURITYHUB-09",
+      "title": "All Security Hub member accounts have Enabled status",
+      "service": "SecurityHub",
+      "account_type": "audit",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::SecurityHub::Hub",
+      "description": "This check verifies whether each Security Hub member account has member status Enabled. Enabled status indicates that the member account is currently active. For manually invited member accounts, it indicates that the member account accepted the invitation.",
+      "check_logic": "Check runs aws securityhub list-members in each region and verifies that all members have MemberStatus: Enabled. PASS if all members have Enabled status.",
+      "remediation_variants": [
+        "Ensure all Security Hub member accounts have Enabled status in region {region}. For manually invited accounts, the member account needs to accept the invitation. For organization-based members, verify the account is properly configured. In the AWS Console, navigate to Security Hub in the audit account, go to Settings > Accounts, and check the status of each member account.",
+        "Bring every Security Hub member account to Enabled status: have manually invited accounts accept their invitation, and re-enable any organization member whose status has lapsed."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-SECURITYHUB-10",
+      "title": "Security Hub auto-enable is configured",
+      "service": "SecurityHub",
+      "account_type": "audit",
+      "severity": "MEDIUM",
+      "scope": "regional",
+      "resource_type": "AWS::SecurityHub::Hub",
+      "description": "This check verifies whether Security Hub is configured to be automatically enabled for new member accounts when they join the organization.",
+      "check_logic": "Check evaluates Security Hub organization configuration. For central configuration, PASS if ConfigurationType is CENTRAL (uses configuration policies). For local configuration, PASS if AutoEnable is true.",
+      "remediation_variants": [
+        "Configure Security Hub to automatically enable for new member accounts in region {region}. In the AWS Console, navigate to Security Hub in region {region}, go to Settings > Configuration, and enable 'Auto-enable Security Hub for new accounts'. Alternatively, use the AWS CLI command: aws securityhub update-organization-configuration --auto-enable --region {region}",
+        "Configure Security Hub to enable itself automatically for new member accounts, either through central configuration policies or by turning on auto-enable in the local organization configuration in each enabled Region."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-SECURITYHUB-11",
+      "title": "Security Hub member account limit not reached",
+      "service": "SecurityHub",
+      "account_type": "audit",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::SecurityHub::Hub",
+      "description": "This check verifies whether the maximum number of allowed member accounts are already associated with the delegated administrator account for the AWS Organization.",
+      "check_logic": "Check evaluates if Security Hub describe-organization-configuration returns \"MemberAccountLimitReached\": false. PASS if MemberAccountLimitReached is false.",
+      "remediation_variants": [
+        "Contact AWS Support to request an increase in the Security Hub member account limit for region {region}. Alternatively, review your Security Hub member accounts and consider removing inactive or unnecessary accounts.",
+        "Request a Security Hub member account limit increase from AWS Support, or remove inactive member accounts from the delegated administrator account."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-SECURITYHUB-12",
+      "title": "Security Hub AI Security Best Practices standard is enabled",
+      "service": "SecurityHub",
+      "account_type": "application",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::SecurityHub::Standard",
+      "description": "This check verifies that the AI Security Best Practices standard (ai-security-best-practices/v/1.0.0) is among the enabled Security Hub CSPM standards in each Region. The standard evaluates Amazon Bedrock, Bedrock AgentCore and SageMaker AI resources for encryption, network isolation and access configuration. It is never enabled automatically, so an account passes SRA-SECURITYHUB-01 with any standard while leaving AI resources unevaluated. The subscription must also be READY: a subscription in FAILED or INCOMPLETE carries the standard's ARN while evaluating nothing, or only part of the standard.",
+      "check_logic": "Call securityhub:GetEnabledStandards in each Region and read StandardsSubscriptions[]. Check passes if a subscription's StandardsArn ends with standards/ai-security-best-practices/v/1.0.0 and its StandardsStatus is READY. Fails if that subscription is absent, if its status is anything else, or if Security Hub is not enabled in the Region.",
+      "remediation_variants": [
+        "Enable Security Hub in at least one region",
+        "The AI Security Best Practices subscription in {region} is {status}; re-run the check once it settles, and if it does not reach READY, re-enable the standard",
+        "Investigate the AI Security Best Practices subscription in {region} (status {status}{reason}), then re-enable the standard: aws securityhub batch-enable-standards --standards-subscription-requests 'StandardsArn=arn:aws:securityhub:{region}::standards/ai-security-best-practices/v/1.0.0' --region {region}",
+        "Enable the AI Security Best Practices standard in {region}: aws securityhub batch-enable-standards --standards-subscription-requests 'StandardsArn=arn:aws:securityhub:{region}::standards/ai-security-best-practices/v/1.0.0' --region {region}",
+        "Enable Security Hub in {region}, then enable the AI Security Best Practices standard"
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-SECURITYHUB-13",
+      "title": "Security Hub configuration policies enable the AI Security Best Practices standard",
+      "service": "SecurityHub",
+      "account_type": "audit",
+      "severity": "HIGH",
+      "scope": "regional",
+      "resource_type": "AWS::SecurityHub::ConfigurationPolicy",
+      "description": "This check verifies that every Security Hub central configuration policy that enables Security Hub also enables the AI Security Best Practices standard, so member accounts inherit it rather than each opting in. Configuration policies exist only in the delegated administrator's home Region, so the home Region is resolved from the finding aggregator and the policy APIs are called there. One row is produced per configuration policy.",
+      "check_logic": "Resolve the home Region from securityhub:ListFindingAggregators, then call securityhub:ListConfigurationPolicies and securityhub:GetConfigurationPolicy for each policy. Passes if ConfigurationPolicy.SecurityHub.EnabledStandardIdentifiers contains the AI standard ARN. Fails per policy without it, and once if no aggregator or no policy exists.",
+      "remediation_variants": [
+        "Enable Security Hub in at least one region",
+        "Designate a home Region by creating a finding aggregator, enable central configuration, then create a configuration policy that enables the AI Security Best Practices standard",
+        "Create a configuration policy in {home_region} that enables the AI Security Best Practices standard and associate it with the root",
+        "Enable Security Hub in the delegated administrator account, then enable central configuration",
+        "Enable Security Hub central configuration from the delegated administrator account, then create a configuration policy that enables the AI Security Best Practices standard",
+        "Set ServiceEnabled to true on configuration policy {policy_name} and add the AI Security Best Practices standard",
+        "Add the AI Security Best Practices standard to configuration policy {policy_name} in {home_region}",
+        "In the delegated administrator's home Region, update each configuration policy to include the AI Security Best Practices standard in its enabled standards."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-SECURITYHUB-14",
+      "title": "Security Hub V2 is enabled",
+      "service": "SecurityHub",
+      "account_type": "application",
+      "severity": "MEDIUM",
+      "scope": "regional",
+      "resource_type": "AWS::SecurityHub::HubV2",
+      "description": "This check verifies that Security Hub is enabled in its V2 form in each Region, not only as Security Hub CSPM. Security Hub V2 is a separate resource with its own enablement operation and hosts the AI inventory, exposure findings and cross-service correlation. All other Security Hub checks read the CSPM surface, so an account passes every one of them with V2 never enabled.",
+      "check_logic": "Call securityhub:DescribeSecurityHubV2 in each Region. Check passes if the response carries a HubV2Arn. Fails on ResourceNotFoundException with the message 'You are not subscribed to HubV2'.",
+      "remediation_variants": [
+        "Enable Security Hub V2 in at least one region",
+        "Enable Security Hub V2 in {region}: aws securityhub enable-security-hub-v2 --region {region}"
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-ORGANIZATIONS-01",
+      "title": "AWS Organizations is enabled",
+      "service": "Organizations",
+      "account_type": "management",
+      "severity": "HIGH",
+      "scope": "global",
+      "resource_type": "AWS::Organizations::Organization",
+      "description": "This check verifies that AWS Organizations is enabled for the account. AWS Organizations enables central management and governance of multiple AWS accounts, providing consolidated billing, account management, and policy-based controls.",
+      "check_logic": "Call DescribeOrganization API to confirm an organization exists. Check passes if an organization is found, fails if no organization exists.",
+      "remediation_variants": [
+        "Create an AWS Organization by navigating to AWS Organizations in the console and clicking 'Create organization', or use the AWS CLI command: aws organizations create-organization"
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-ORGANIZATIONS-02",
+      "title": "Organization has foundational OU - Security",
+      "service": "Organizations",
+      "account_type": "management",
+      "severity": "MEDIUM",
+      "scope": "global",
+      "resource_type": "AWS::Organizations::OrganizationalUnit",
+      "description": "This check verifies that the organization has a Security organizational unit (OU) directly under the root. The Security OU is a foundational OU recommended by AWS SRA for isolating security-related accounts such as the Security Tooling and Log Archive accounts.",
+      "check_logic": "Retrieve the organization root using ListRoots API, then list all OUs under the root using ListOrganizationalUnitsForParent API. Check passes if an OU named 'Security' exists directly under the root.",
+      "remediation_variants": [
+        "Create a Security organizational unit under the organization root. Navigate to AWS Organizations in the console, select the root, and create a new OU named 'Security'. Alternatively, use the AWS CLI: aws organizations create-organizational-unit --parent-id {root_id} --name Security",
+        "Create an organizational unit named Security directly under the organization root and move the security accounts into it."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-ORGANIZATIONS-03",
+      "title": "Organization has foundational OU - Infrastructure",
+      "service": "Organizations",
+      "account_type": "management",
+      "severity": "MEDIUM",
+      "scope": "global",
+      "resource_type": "AWS::Organizations::OrganizationalUnit",
+      "description": "This check verifies that the organization has an Infrastructure organizational unit (OU) directly under the root. The Infrastructure OU is a foundational OU recommended by AWS SRA for organizing infrastructure-related accounts such as shared services and networking accounts.",
+      "check_logic": "Retrieve the organization root using ListRoots API, then list all OUs under the root using ListOrganizationalUnitsForParent API. Check passes if an OU named 'Infrastructure' exists directly under the root.",
+      "remediation_variants": [
+        "Create an Infrastructure organizational unit under the organization root. Navigate to AWS Organizations in the console, select the root, and create a new OU named 'Infrastructure'. Alternatively, use the AWS CLI: aws organizations create-organizational-unit --parent-id {root_id} --name Infrastructure",
+        "Create an organizational unit named Infrastructure directly under the organization root and move the shared services and networking accounts into it."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-ORGANIZATIONS-04",
+      "title": "Organization has foundational OU - Workloads",
+      "service": "Organizations",
+      "account_type": "management",
+      "severity": "MEDIUM",
+      "scope": "global",
+      "resource_type": "AWS::Organizations::OrganizationalUnit",
+      "description": "This check verifies that the organization has a Workloads organizational unit (OU) directly under the root. The Workloads OU is a foundational OU recommended by AWS SRA for organizing application workload accounts including production and non-production environments.",
+      "check_logic": "Retrieve the organization root using ListRoots API, then list all OUs under the root using ListOrganizationalUnitsForParent API. Check passes if an OU named 'Workloads' exists directly under the root.",
+      "remediation_variants": [
+        "Create a Workloads organizational unit under the organization root. Navigate to AWS Organizations in the console, select the root, and create a new OU named 'Workloads'. Alternatively, use the AWS CLI: aws organizations create-organizational-unit --parent-id {root_id} --name Workloads",
+        "Create an organizational unit named Workloads directly under the organization root and move the application workload accounts into it."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-ORGANIZATIONS-05",
+      "title": "Organization has all features enabled",
+      "service": "Organizations",
+      "account_type": "management",
+      "severity": "HIGH",
+      "scope": "global",
+      "resource_type": "AWS::Organizations::Organization",
+      "description": "This check verifies that the organization has all features enabled. All features mode enables full governance capabilities including Service Control Policies (SCPs), tag policies, backup policies, and AI services opt-out policies. Organizations with only consolidated billing have limited governance capabilities.",
+      "check_logic": "Call DescribeOrganization API to retrieve organization details. Check passes if FeatureSet equals 'ALL', fails if FeatureSet equals 'CONSOLIDATED_BILLING'.",
+      "remediation_variants": [
+        "Enable all features in AWS Organizations to gain full governance capabilities. Navigate to AWS Organizations in the console and enable all features. Note: This requires consent from all member accounts. See: https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_org_support-all-features.html",
+        "Enable all features on the organization so that Service Control Policies, tag policies, backup policies, and AI services opt-out policies become available. All member accounts must accept the invitation to enable all features."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-ORGANIZATIONS-06",
+      "title": "Organization has Service Control Policies configured",
+      "service": "Organizations",
+      "account_type": "management",
+      "severity": "HIGH",
+      "scope": "global",
+      "resource_type": "AWS::Organizations::Policy",
+      "description": "This check verifies that the organization has at least one custom Service Control Policy (SCP) configured beyond the default FullAWSAccess policy. SCPs are essential for implementing permission guardrails across the organization to enforce security and compliance requirements.",
+      "check_logic": "Call ListPolicies API with filter for SERVICE_CONTROL_POLICY type. Check passes if at least one custom SCP exists (AwsManaged=False), fails if only the default FullAWSAccess policy exists or no SCPs are found.",
+      "remediation_variants": [
+        "Enable Service Control Policies in AWS Organizations and create custom SCPs. Navigate to AWS Organizations > Policies > Service control policies and enable SCPs. Then create custom SCPs to implement permission guardrails.",
+        "Enable Service Control Policies in AWS Organizations. Navigate to AWS Organizations > Policies > Service control policies and enable SCPs. Then create custom SCPs to implement permission guardrails.",
+        "Create custom Service Control Policies to implement permission guardrails. Navigate to AWS Organizations > Policies > Service control policies and create new SCPs. Consider implementing SCPs for: denying root user actions, restricting regions, preventing disabling of security services, and enforcing encryption."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-ORGANIZATIONS-07",
+      "title": "Organization has Resource Control Policies configured",
+      "service": "Organizations",
+      "account_type": "management",
+      "severity": "MEDIUM",
+      "scope": "global",
+      "resource_type": "AWS::Organizations::Policy",
+      "description": "This check verifies that the organization has at least one custom Resource Control Policy (RCP) configured beyond the default RCPFullAWSAccess policy. RCPs are a type of organization policy that help you centrally establish data perimeter controls across AWS resources in your organization. RCPs complement SCPs by controlling what resources can be accessed rather than what actions principals can perform.",
+      "check_logic": "Call ListPolicies API with filter for RESOURCE_CONTROL_POLICY type. Check passes if at least one custom RCP exists (AwsManaged=False), fails if only the default RCPFullAWSAccess policy exists or no RCPs are found.",
+      "remediation_variants": [
+        "Enable Resource Control Policies in AWS Organizations and create RCPs. Navigate to AWS Organizations > Policies > Resource control policies and enable RCPs. Then create RCPs to implement data perimeter controls such as restricting access to resources based on organization membership or network location.",
+        "Enable Resource Control Policies in AWS Organizations. Navigate to AWS Organizations > Policies > Resource control policies and enable RCPs. Then create RCPs to implement data perimeter controls across your organization.",
+        "Create custom Resource Control Policies to implement data perimeter controls. Navigate to AWS Organizations > Policies > Resource control policies and create new RCPs. Consider implementing RCPs for: restricting access to resources based on organization membership, enforcing HTTPS connections, and cross-service confused deputy protection."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-ORGANIZATIONS-08",
+      "title": "Audit account is in Security OU",
+      "service": "Organizations",
+      "account_type": "management",
+      "severity": "HIGH",
+      "scope": "global",
+      "resource_type": "AWS::Organizations::Account",
+      "description": "This check verifies that the audit account (Security Tooling account) is located in the Security organizational unit. According to AWS SRA best practices, the audit account should be placed in the Security OU to ensure proper isolation and governance of security tooling.",
+      "check_logic": "Get the Security OU under the organization root, then list all accounts in the Security OU. Check passes if the audit account (provided via --audit-account CLI parameter) is found in the Security OU.",
+      "remediation_variants": [
+        "Run check with --audit-account parameter to specify the audit account ID",
+        "Create a Security organizational unit under the organization root and move the audit account into it. Navigate to AWS Organizations in the console, create the Security OU, then move the audit account to the Security OU.",
+        "Move the audit account {audit_account_id} to the Security OU. Navigate to AWS Organizations in the console, select the audit account, and move it to the Security OU.",
+        "Move the audit account into the Security organizational unit, creating the Security OU under the organization root first if it does not exist."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-ORGANIZATIONS-09",
+      "title": "Log Archive account is in Security OU",
+      "service": "Organizations",
+      "account_type": "management",
+      "severity": "HIGH",
+      "scope": "global",
+      "resource_type": "AWS::Organizations::Account",
+      "description": "This check verifies that the log archive account is located in the Security organizational unit. According to AWS SRA best practices, the log archive account should be placed in the Security OU to ensure proper isolation and governance of centralized logging infrastructure.",
+      "check_logic": "Get the Security OU under the organization root, then list all accounts in the Security OU. Check passes if the log archive account (provided via --log-archive-account CLI parameter) is found in the Security OU.",
+      "remediation_variants": [
+        "Run check with --log-archive-account parameter to specify the log archive account ID",
+        "Create a Security organizational unit under the organization root and move the log archive account into it. Navigate to AWS Organizations in the console, create the Security OU, then move the log archive account to the Security OU.",
+        "Move the log archive account {log_archive_account_id} to the Security OU. Navigate to AWS Organizations in the console, select the log archive account, and move it to the Security OU.",
+        "Move the log archive account into the Security organizational unit, creating the Security OU under the organization root first if it does not exist."
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-ORGANIZATIONS-10",
+      "title": "Amazon Bedrock policy type is enabled on the organization root",
+      "service": "Organizations",
+      "account_type": "management",
+      "severity": "MEDIUM",
+      "scope": "global",
+      "resource_type": "AWS::Organizations::Organization",
+      "description": "This check verifies that the BEDROCK_POLICY policy type is enabled on the organization root. Enabling all features (FeatureSet=ALL) only makes the policy type available; a policy type must also be enabled on the root before any policy of that type takes effect. Amazon Bedrock policies let the management account enforce a Bedrock Guardrail on model inference across the organization, so with the type disabled no Bedrock policy can reach any account.",
+      "check_logic": "Call organizations:ListRoots and read Roots[0].PolicyTypes. Check passes if an entry has Type BEDROCK_POLICY and Status ENABLED. Fails if the entry is absent or its Status is PENDING_ENABLE or PENDING_DISABLE.",
+      "remediation_variants": [
+        "Enable the BEDROCK_POLICY policy type on the organization root from the management account.",
+        "Wait for the policy type transition on root {root_id} to finish, then confirm {BEDROCK_POLICY_TYPE} is ENABLED",
+        "Enable the {BEDROCK_POLICY_TYPE} policy type on root {root_id}: aws organizations enable-policy-type --root-id {root_id} --policy-type {BEDROCK_POLICY_TYPE}"
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-ORGANIZATIONS-11",
+      "title": "Customer-managed Amazon Bedrock policy exists in the organization",
+      "service": "Organizations",
+      "account_type": "management",
+      "severity": "HIGH",
+      "scope": "global",
+      "resource_type": "AWS::Organizations::Policy",
+      "description": "This check verifies that at least one customer-managed Amazon Bedrock policy exists in the organization. A Bedrock policy names a Guardrail owned by the management account and enforces it on model inference in every account the policy reaches, so Guardrail enforcement is defined centrally rather than left to each account. An organization with the policy type enabled but no policy defined enforces nothing.",
+      "check_logic": "Call organizations:ListPolicies with Filter BEDROCK_POLICY. Check passes if at least one policy has AwsManaged false. Fails if the list is empty, if only AWS-managed policies exist, or if the policy type is not enabled (PolicyTypeNotEnabledException).",
+      "remediation_variants": [
+        "Create an Amazon Bedrock policy in the management account that names a versioned Guardrail, and attach it to the root or to the OUs that run Bedrock workloads.",
+        "Enable the {BEDROCK_POLICY_TYPE} policy type on the organization root, then create a customer-managed Amazon Bedrock policy"
+      ],
+      "origin": "sraverify"
+    },
+    {
+      "check_id": "SRA-ORGANIZATIONS-12",
+      "title": "Effective Amazon Bedrock policy names a Guardrail for every active account",
+      "service": "Organizations",
+      "account_type": "management",
+      "severity": "HIGH",
+      "scope": "global",
+      "resource_type": "AWS::Organizations::Account",
+      "description": "This check verifies that the effective Amazon Bedrock policy for every active account in the organization names at least one Guardrail. The effective policy is the result of inheritance from the root and OUs plus any policy attached directly to the account, so this proves enforcement lands where model inference happens rather than only where a policy was attached. One row is produced per active account.",
+      "check_logic": "Call organizations:ListAccounts, keep accounts with Status ACTIVE, then call organizations:DescribeEffectivePolicy with PolicyType BEDROCK_POLICY per account. Parse EffectivePolicy.PolicyContent and collect every bedrock.guardrail_inference.<region>.<config>.identifier. Passes if at least one identifier is present. Fails on EffectivePolicyNotFoundException or an empty set.",
+      "remediation_variants": [
+        "Attach an Amazon Bedrock policy that names a versioned Guardrail to the root, or to an OU or account on this account's path, so the effective policy resolves to a Guardrail."
+      ],
+      "origin": "sraverify"
+    }
+  ]
+}

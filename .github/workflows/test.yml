@@ -1,0 +1,146 @@
+# Runs both packages' test suites on Linux, macOS and Windows for every pull request, with
+# read-only access and no secrets or AWS credentials.
+name: test
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request replaces the run in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.package }} on ${{ matrix.os }}, Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.12", "3.15"]
+        package: [sra-agent-core, sra-agent-mcp]
+    defaults:
+      run:
+        working-directory: packages/${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          version: "0.13.5"
+      # The command CONTRIBUTING.md asks contributors to run. Under uv, sra-agent-mcp takes
+      # sra-agent-core from packages/sra-agent-core in this checkout, so a change to both is tested
+      # together.
+      - run: uv run --python ${{ matrix.python }} --extra test pytest -q
+  # Scans the files a pull request changes with the detect-secrets release and default plugins the
+  # internal publish gate uses, and fails on a secret the pull request adds. A finding the release
+  # snapshot already carried in that file, or at a renamed file's old path, is not reported, so the
+  # reviewed test fixtures do not fail every pull request that touches or moves them. Each release
+  # is a fresh snapshot, so the comparison base is the snapshot the pull request branched from, not
+  # the default branch's tip.
+  secret-scan:
+    name: secret scan of the changed files
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+          # The whole history, so the snapshot the pull request branched from is present.
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          version: "0.13.5"
+      - name: Scan the changed files
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          # detect-secrets 1.4.0, pinned to its release commit, with its dependencies as of the
+          # cutoff, so the scan cannot change under a pull request.
+          SCANNER: git+https://github.com/Yelp/detect-secrets@001e16323a2f0162336345f4ceb6d72c204980b5
+          CUTOFF: "2026-10-21T00:00:00Z"
+          # AWS's documented example credentials, which docs and tests may use: access key IDs that
+          # end in EXAMPLE, and secret access keys that end in EXAMPLEKEY.
+          EXAMPLES: '^AKIA[A-Z0-9]{9}EXAMPLE$|^[A-Za-z0-9/+]{30}EXAMPLEKEY$'
+        run: |
+          python3 - <<'SCAN'
+          import io, json, os, re, subprocess, sys, tarfile, tempfile
+
+          def git(*args):
+              return subprocess.run(["git", *args], check=True, capture_output=True).stdout
+
+          # File names and added lines come from the pull request, so they are escaped before they go
+          # into a workflow command, as GitHub's workflow-command rules give: a newline in either would
+          # otherwise start a command of the pull request's choosing.
+          def escape_data(text):
+              return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+          def escape_property(text):
+              return escape_data(text).replace(":", "%3A").replace(",", "%2C")
+
+          # Each changed file, from `git diff --name-status -z`, with the path it had at the base. A
+          # renamed file's findings at its old path are its baseline, so moving a reviewed fixture
+          # does not report them as added. A copy keeps its own path and so has no baseline: it puts
+          # the value somewhere new, and -M without -C does not detect one anyway.
+          def changed_paths(name_status):
+              fields = [field for field in name_status.split("\0") if field]
+              paths, i = {}, 0
+              while i < len(fields):
+                  if fields[i][:1] in ("R", "C"):
+                      old, new = fields[i + 1], fields[i + 2]
+                      paths[new] = old if fields[i][0] == "R" else new
+                      i += 3
+                  else:
+                      paths[fields[i + 1]] = fields[i + 1]
+                      i += 2
+              return paths
+
+          found = subprocess.run(["git", "merge-base", os.environ["BASE_SHA"], "HEAD"], capture_output=True, text=True)
+          base = found.stdout.strip() if found.returncode == 0 else git("rev-list", "--max-parents=0", "HEAD").decode().split()[-1]
+          # -M on both diffs, so rename detection does not depend on the runner's diff.renames.
+          path_at_base = changed_paths(git("diff", "--name-status", "-z", "-M", "--diff-filter=d", base, "HEAD").decode())
+          changed = list(path_at_base)
+          if not changed:
+              print("No changed files to scan.")
+              sys.exit(0)
+
+          def scan(cwd, paths):
+              if not paths:
+                  return set()
+              out = subprocess.run(
+                  ["uvx", "--quiet", "--exclude-newer", os.environ["CUTOFF"], "--from", os.environ["SCANNER"],
+                   "detect-secrets", "scan", "--exclude-secrets", os.environ["EXAMPLES"], "--", *paths],
+                  cwd=cwd, check=True, capture_output=True, text=True,
+              ).stdout
+              return {(name, s["type"], s["hashed_secret"]) for name, hits in json.loads(out)["results"].items() for s in hits}
+
+          after = scan(".", changed)
+          # Each base path that exists at the base, with the changed file(s) now at it, so a finding
+          # scanned at the old path is compared under the new one.
+          paths_now = {}
+          for path, old in path_at_base.items():
+              if subprocess.run(["git", "cat-file", "-e", f"{base}:{old}"], capture_output=True).returncode == 0:
+                  paths_now.setdefault(old, []).append(path)
+          with tempfile.TemporaryDirectory() as snapshot:
+              if paths_now:
+                  tarfile.open(fileobj=io.BytesIO(git("archive", base, "--", *paths_now))).extractall(snapshot, filter="data")
+              before = {(path, kind, secret) for old, kind, secret in scan(snapshot, list(paths_now)) for path in paths_now[old]}
+
+          # detect-secrets skips a line carrying an allowlist pragma, so an added one is reported.
+          pragma = re.compile(r"pragma:\s*(?:allow|white)list", re.IGNORECASE)
+          diff = git("diff", "-U0", "-M", base, "HEAD").decode("utf-8", "replace").splitlines()
+          pragmas = [line[1:].strip() for line in diff if line.startswith("+") and not line.startswith("+++") and pragma.search(line)]
+
+          for name, kind, _ in sorted(after - before):
+              print(f"::error file={escape_property(name)}::{escape_data(kind)} added by this pull request")
+          for line in pragmas:
+              print(f"::error::this line would hide a secret from the scan: {escape_data(line)}")
+          print(f"Scanned {len(changed)} changed file(s) against {base[:12]}.")
+          sys.exit(1 if after - before or pragmas else 0)
+          SCAN

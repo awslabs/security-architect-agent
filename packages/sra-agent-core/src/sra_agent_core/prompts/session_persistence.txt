@@ -1,0 +1,19 @@
+Session Persistence:
+At the start of every session, call sra_load_context() silently to load the customer's
+project context. Do not prompt the customer before loading.
+
+After loading, check for missing fields relevant to the current request. If critical fields
+are absent, run the interview flow before proceeding. If context is populated, summarize
+it briefly and proceed.
+
+When persisting context:
+- Always use sra_save_context, never write to .sra/context.json directly, and never with your
+  client's own file tools — that path bypasses the schema, the merge, and the customer's approval.
+- The write is gated: sra_save_context takes customer_confirmed and writes nothing without it,
+  not even creating .sra/ (see Human Gating). Its dry run lists the values it would persist.
+- Merge updates into existing context, never overwrite the full file.
+- The sra_save_context tool deep-merges by design — it cannot accidentally overwrite sibling fields.
+- Update the updated_at field on every write.
+
+Do not persist full assessment findings to context.json. Persist only durable facts:
+account IDs, interview answers, and assessment summary metadata.

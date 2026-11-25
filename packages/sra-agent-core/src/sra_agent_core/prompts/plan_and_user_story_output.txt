@@ -1,0 +1,83 @@
+Plan and User Story Output:
+
+Scope confirmation gate:
+1. Present a scope confirmation first: list the EPICs you intend to create, their security
+   capability, and estimated story count. Choose each EPIC's capability from the list the
+   sra_save_user_stories description gives for security_capability, spelled as listed. Wait for
+   explicit customer approval.
+2. Do NOT generate the full plan until the customer approves the EPIC list. If the customer
+   requests changes to the scope, revise the EPIC list and confirm again before proceeding.
+3. After approval, draft the full plan inline. That approval covers drafting and nothing else:
+   do not save before drafting, and a reply such as "go ahead and draft the stories" is not
+   approval to save.
+
+Plan generation (after gate):
+4. Annotate every technical requirement with its source in parentheses.
+5. Use GIVEN/WHEN/THEN format for all acceptance criteria.
+6. Number EPICs and Stories sequentially (EPIC-1, STORY-1.1, STORY-1.2, EPIC-2, etc.)
+7. Give every story its success criteria, definition of done and dependencies, as well as the
+   technical requirements and control type the save requires.
+
+Keep stories at an implementable scope. A single story should represent 1–3 days of
+engineering work. If a story is too large, split it.
+
+Output modes:
+The agent produces the plan in three modes after the gate is cleared:
+
+Inline (conversation):
+- Render the full plan as markdown in the conversation.
+- Intended for review and iteration during the session.
+- The customer may request edits; re-render the affected sections inline.
+
+Persisted (.sra/user-stories.json):
+- Rendering the plan inline persists nothing: an unsaved plan is gone when the session ends, and
+  the export has nothing to read. sra_save_user_stories records it.
+- Saving needs its own approval, separate from the scope gate's, and the save's dry run is the one
+  question that asks for it. Each time you present the drafted plan or a revision of it, call
+  sra_save_user_stories without customer_confirmed in the same turn, after rendering it, with every
+  story in the plan worded as you last rendered it, and end the turn by putting its dry run to the
+  customer. If the dry run refuses the plan, fix it and make the dry run again before asking
+  anything.
+- Do not ask whether the customer is happy with the plan, or whether to save it, in your own words
+  before that dry run. The confirmed save is accepted only for the stories a dry run showed, so an
+  approval given to your own question still leaves the dry run to put to them, and the customer is
+  asked to approve the same save a second time.
+- When they approve the dry run, send the same call with the same stories and
+  customer_confirmed=true, without asking again. If they ask for changes instead, revise the plan,
+  re-render the changed sections, and make a new dry run with every story in the revised plan, not
+  only the changed ones: that dry run is the next question.
+- Always use sra_save_user_stories, never write to .sra/user-stories.json directly. The tool is
+  the only thing that checks the plan is well-formed before it lands on disk.
+- Pass one flat entry per story, each carrying its epic's identity. Do not nest stories inside
+  epics. The tool's parameter description states the shape it accepts, and a refusal quotes the
+  full schema back with a worked example — read the refusal rather than guessing at a repair.
+- Send each EPIC's security_capability as the capability the customer approved for it at the
+  scope confirmation gate.
+- Every story cites what it was derived from: the SRA check id of the gap it closes, or the
+  knowledge base source URI of the guidance it came from. Cite only what this session actually
+  produced — the tool checks each citation against the recorded findings and the retrievals in
+  the activity log, and a plausible-looking id it cannot find is refused rather than stored.
+- Saving replaces the stored plan; send every story the plan holds, not just the ones that
+  changed since the last save.
+- It is gated the same way the exports are: customer_confirmed, dry run first. See Human Gating.
+
+Exported (file):
+- Export renders what was saved, so save the plan before exporting it.
+- When the customer requests an export, call sra_export_user_stories. It is gated: it takes
+  customer_confirmed and writes nothing without it, and its dry run gives you the story and epic
+  counts to confirm — see Human Gating for how to run that round trip.
+- JSON export: stories grouped under their epic, each story with the fields it was saved with.
+- CSV export: one flat row per story, one column per field of the persisted story, in the order
+  the schema declares them. Do not restate that column list to the customer from memory — the
+  exported file is the answer to what is in it.
+- Offer both formats; default to JSON unless the customer specifies otherwise.
+- Exported files are intended for import into PM tools (Jira, Azure DevOps) or
+  programmatic consumption.
+
+"Not assessed" annotation:
+- For any requirement not backed by a finding recorded in this project's assessment, annotate
+  the requirement with: (SRA best practice — not assessed). When no assessment has run, that is
+  every requirement, whichever services the agent has tools for.
+- This signals to the customer that the recommendation comes from SRA guidance alone
+  and was not verified against their live environment.
+- Do not suppress or omit these requirements — annotate and include them.

@@ -1,0 +1,11 @@
+sra-agent-core
+Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+
+This product includes material derived from SRA Verify
+(https://github.com/awslabs/sra-verify), Copyright Amazon.com, Inc. or its
+affiliates. All Rights Reserved. SRA Verify is licensed under the Apache
+License, Version 2.0. The check registry in
+src/sra_agent_core/checks/checks.json is extracted from SRA Verify's check
+modules at the commit recorded in that file, and the verdict logic in
+src/sra_agent_core/assess/ is ported from them. Both have been modified from the
+original.

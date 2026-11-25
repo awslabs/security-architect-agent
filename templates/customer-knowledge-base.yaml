@@ -1,0 +1,771 @@
+Description: 'SRA Agent knowledge base: content bucket, S3 Vectors store, Bedrock Knowledge Base, and guardrail.'
+Resources:
+  ContentAccessLogsBucketEncryptionKey775CAE77:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: KMS key for SRA Knowledge Base access logs bucket.
+      EnableKeyRotation: true
+      KeyPolicy:
+        Statement:
+          - Action: kms:*
+            Effect: Allow
+            Principal:
+              AWS:
+                Fn::Join:
+                  - ''
+                  - - 'arn:'
+                    - Ref: AWS::Partition
+                    - ':iam::'
+                    - Ref: AWS::AccountId
+                    - ':root'
+            Resource: '*'
+          - Action:
+              - kms:Decrypt
+              - kms:Encrypt
+              - kms:GenerateDataKey*
+              - kms:ReEncrypt*
+            Effect: Allow
+            Principal:
+              Service: logging.s3.amazonaws.com
+            Resource: '*'
+            Condition:
+              StringEquals:
+                aws:SourceAccount:
+                  Ref: AWS::AccountId
+        Version: '2012-10-17'
+    UpdateReplacePolicy: Retain
+    DeletionPolicy: RetainExceptOnCreate
+  ContentAccessLogsBucketED820188:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - BucketKeyEnabled: true
+            ServerSideEncryptionByDefault:
+              KMSMasterKeyID:
+                Fn::GetAtt:
+                  - ContentAccessLogsBucketEncryptionKey775CAE77
+                  - Arn
+              SSEAlgorithm: aws:kms
+      LifecycleConfiguration:
+        Rules:
+          - ExpirationInDays: 3653
+            Id: ExpireAfterTenYears
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 3653
+            NoncurrentVersionTransitions:
+              - StorageClass: GLACIER
+                TransitionInDays: 7
+            Status: Enabled
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+    UpdateReplacePolicy: Retain
+    DeletionPolicy: RetainExceptOnCreate
+  ContentAccessLogsBucketPolicyBAFFB01F:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket:
+        Ref: ContentAccessLogsBucketED820188
+      PolicyDocument:
+        Statement:
+          - Action: s3:*
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+            Effect: Deny
+            Principal:
+              AWS: '*'
+            Resource:
+              - Fn::GetAtt:
+                  - ContentAccessLogsBucketED820188
+                  - Arn
+              - Fn::Join:
+                  - ''
+                  - - Fn::GetAtt:
+                        - ContentAccessLogsBucketED820188
+                        - Arn
+                    - /*
+          - Action: s3:*
+            Condition:
+              NumericLessThan:
+                s3:TlsVersion: 1.2
+            Effect: Deny
+            Principal:
+              AWS: '*'
+            Resource:
+              - Fn::GetAtt:
+                  - ContentAccessLogsBucketED820188
+                  - Arn
+              - Fn::Join:
+                  - ''
+                  - - Fn::GetAtt:
+                        - ContentAccessLogsBucketED820188
+                        - Arn
+                    - /*
+          - Action: s3:PutObject
+            Condition:
+              ArnLike:
+                aws:SourceArn:
+                  Fn::GetAtt:
+                    - ContentContentBucket99436289
+                    - Arn
+              StringEquals:
+                aws:SourceAccount:
+                  Ref: AWS::AccountId
+            Effect: Allow
+            Principal:
+              Service: logging.s3.amazonaws.com
+            Resource:
+              Fn::Join:
+                - ''
+                - - Fn::GetAtt:
+                      - ContentAccessLogsBucketED820188
+                      - Arn
+                  - /logs*
+        Version: '2012-10-17'
+  ContentContentBucketEncryptionKey33B6A0AE:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: KMS key for SRA Knowledge Base content bucket
+      EnableKeyRotation: true
+      KeyPolicy:
+        Statement:
+          - Action: kms:*
+            Effect: Allow
+            Principal:
+              AWS:
+                Fn::Join:
+                  - ''
+                  - - 'arn:'
+                    - Ref: AWS::Partition
+                    - ':iam::'
+                    - Ref: AWS::AccountId
+                    - ':root'
+            Resource: '*'
+          - Action: kms:Decrypt
+            Condition:
+              ArnLike:
+                aws:SourceArn:
+                  Fn::Join:
+                    - ''
+                    - - 'arn:'
+                      - Ref: AWS::Partition
+                      - ':s3vectors:'
+                      - Ref: AWS::Region
+                      - ':'
+                      - Ref: AWS::AccountId
+                      - ':bucket/*'
+              StringEquals:
+                aws:SourceAccount:
+                  Ref: AWS::AccountId
+              ForAnyValue:StringEquals:
+                kms:EncryptionContextKeys:
+                  - aws:s3vectors:arn
+                  - aws:s3vectors:resource-id
+            Effect: Allow
+            Principal:
+              Service: indexing.s3vectors.amazonaws.com
+            Resource: '*'
+            Sid: AllowS3VectorsServicePrincipal
+        Version: '2012-10-17'
+    UpdateReplacePolicy: Retain
+    DeletionPolicy: RetainExceptOnCreate
+  ContentContentBucket99436289:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - BucketKeyEnabled: true
+            ServerSideEncryptionByDefault:
+              KMSMasterKeyID:
+                Fn::GetAtt:
+                  - ContentContentBucketEncryptionKey33B6A0AE
+                  - Arn
+              SSEAlgorithm: aws:kms
+      LoggingConfiguration:
+        DestinationBucketName:
+          Ref: ContentAccessLogsBucketED820188
+        LogFilePrefix: logs
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+    UpdateReplacePolicy: Retain
+    DeletionPolicy: RetainExceptOnCreate
+  ContentContentBucketPolicy989A57E8:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket:
+        Ref: ContentContentBucket99436289
+      PolicyDocument:
+        Statement:
+          - Action: s3:*
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+            Effect: Deny
+            Principal:
+              AWS: '*'
+            Resource:
+              - Fn::GetAtt:
+                  - ContentContentBucket99436289
+                  - Arn
+              - Fn::Join:
+                  - ''
+                  - - Fn::GetAtt:
+                        - ContentContentBucket99436289
+                        - Arn
+                    - /*
+          - Action: s3:*
+            Condition:
+              NumericLessThan:
+                s3:TlsVersion: 1.2
+            Effect: Deny
+            Principal:
+              AWS: '*'
+            Resource:
+              - Fn::GetAtt:
+                  - ContentContentBucket99436289
+                  - Arn
+              - Fn::Join:
+                  - ''
+                  - - Fn::GetAtt:
+                        - ContentContentBucket99436289
+                        - Arn
+                    - /*
+        Version: '2012-10-17'
+  VectorStoreFBE2A13B:
+    Type: AWS::S3Vectors::VectorBucket
+    Properties:
+      EncryptionConfiguration:
+        KmsKeyArn:
+          Fn::GetAtt:
+            - ContentContentBucketEncryptionKey33B6A0AE
+            - Arn
+        SseType: aws:kms
+    UpdateReplacePolicy: Delete
+    DeletionPolicy: Delete
+  VectorIndex07C2340B:
+    Type: AWS::S3Vectors::Index
+    Properties:
+      DataType: float32
+      Dimension: 1024
+      DistanceMetric: cosine
+      EncryptionConfiguration:
+        KmsKeyArn:
+          Fn::GetAtt:
+            - ContentContentBucketEncryptionKey33B6A0AE
+            - Arn
+        SseType: aws:kms
+      MetadataConfiguration:
+        NonFilterableMetadataKeys:
+          - AMAZON_BEDROCK_TEXT
+          - AMAZON_BEDROCK_METADATA
+      VectorBucketArn:
+        Fn::GetAtt:
+          - VectorStoreFBE2A13B
+          - VectorBucketArn
+    UpdateReplacePolicy: Delete
+    DeletionPolicy: Delete
+  KBRole3341C7BD:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount:
+                  Ref: AWS::AccountId
+              ArnLike:
+                aws:SourceArn:
+                  Fn::Join:
+                    - ''
+                    - - 'arn:'
+                      - Ref: AWS::Partition
+                      - ':bedrock:'
+                      - Ref: AWS::Region
+                      - ':'
+                      - Ref: AWS::AccountId
+                      - ':knowledge-base/*'
+            Effect: Allow
+            Principal:
+              Service: bedrock.amazonaws.com
+        Version: '2012-10-17'
+      Policies:
+        - PolicyDocument:
+            Statement:
+              - Action:
+                  - s3vectors:DeleteVectors
+                  - s3vectors:GetIndex
+                  - s3vectors:GetVectors
+                  - s3vectors:ListVectors
+                  - s3vectors:PutVectors
+                  - s3vectors:QueryVectors
+                Effect: Allow
+                Resource:
+                  Fn::GetAtt:
+                    - VectorIndex07C2340B
+                    - IndexArn
+                Sid: S3VectorsIndexOps
+              - Action:
+                  - s3vectors:GetVectorBucket
+                  - s3vectors:ListIndexes
+                Effect: Allow
+                Resource:
+                  Fn::GetAtt:
+                    - VectorStoreFBE2A13B
+                    - VectorBucketArn
+                Sid: S3VectorsBucketOps
+              - Action:
+                  - kms:Decrypt
+                  - kms:DescribeKey
+                Effect: Allow
+                Resource:
+                  Fn::GetAtt:
+                    - ContentContentBucketEncryptionKey33B6A0AE
+                    - Arn
+                Sid: VectorIndexKmsOps
+              - Action:
+                  - bedrock:GetFoundationModel
+                  - bedrock:InvokeModel*
+                Effect: Allow
+                Resource:
+                  Fn::Join:
+                    - ''
+                    - - 'arn:'
+                      - Ref: AWS::Partition
+                      - ':bedrock:'
+                      - Ref: AWS::Region
+                      - '::foundation-model/amazon.titan-embed-text-v2:0'
+                Sid: EmbeddingsModelInvoke
+            Version: '2012-10-17'
+          PolicyName: S3VectorsAccess
+    Metadata:
+      cdk_nag:
+        rules_to_suppress:
+          - reason: The KB role needs read only access to all objects in the data source bucket.
+            id: AwsSolutions-IAM5
+  KBRoleDefaultPolicy4D62C5B0:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyDocument:
+        Statement:
+          - Action:
+              - s3vectors:CreateVectorBucket
+              - s3vectors:GetVectorBucket
+              - s3vectors:ListVectorBuckets
+            Effect: Allow
+            Resource:
+              Fn::GetAtt:
+                - VectorStoreFBE2A13B
+                - VectorBucketArn
+          - Action:
+              - s3vectors:CreateIndex
+              - s3vectors:GetIndex
+              - s3vectors:GetVectors
+              - s3vectors:ListIndexes
+              - s3vectors:ListVectors
+              - s3vectors:PutVectors
+              - s3vectors:QueryVectors
+            Effect: Allow
+            Resource:
+              Fn::Join:
+                - ''
+                - - Fn::GetAtt:
+                      - VectorStoreFBE2A13B
+                      - VectorBucketArn
+                  - /index/
+                  - Fn::Select:
+                      - 3
+                      - Fn::Split:
+                          - /
+                          - Fn::GetAtt:
+                              - VectorIndex07C2340B
+                              - IndexArn
+          - Action:
+              - kms:Decrypt
+              - kms:DescribeKey
+              - kms:Encrypt
+              - kms:GenerateDataKey*
+              - kms:ReEncrypt*
+            Effect: Allow
+            Resource:
+              Fn::GetAtt:
+                - ContentContentBucketEncryptionKey33B6A0AE
+                - Arn
+          - Action:
+              - s3:GetBucket*
+              - s3:GetObject*
+              - s3:List*
+            Effect: Allow
+            Resource:
+              - Fn::GetAtt:
+                  - ContentContentBucket99436289
+                  - Arn
+              - Fn::Join:
+                  - ''
+                  - - Fn::GetAtt:
+                        - ContentContentBucket99436289
+                        - Arn
+                    - /*
+          - Action: kms:Decrypt
+            Effect: Allow
+            Resource:
+              Fn::GetAtt:
+                - GuardrailGuardrailEncryptionKey1BD44041
+                - Arn
+          - Action: bedrock:ApplyGuardrail
+            Effect: Allow
+            Resource:
+              Fn::GetAtt:
+                - GuardrailA5094A7B
+                - GuardrailArn
+            Sid: ApplyGuardrailOnRetrieve
+        Version: '2012-10-17'
+      PolicyName: KBRoleDefaultPolicy4D62C5B0
+      Roles:
+        - Ref: KBRole3341C7BD
+    Metadata:
+      cdk_nag:
+        rules_to_suppress:
+          - reason: The KB role needs read only access to all objects in the data source bucket.
+            id: AwsSolutions-IAM5
+  KnowledgeBaseMyCfnKnowledgeBaseB201D483:
+    Type: AWS::Bedrock::KnowledgeBase
+    Properties:
+      Description: Knowledge Base for SRA security best practices and guidance
+      KnowledgeBaseConfiguration:
+        Type: VECTOR
+        VectorKnowledgeBaseConfiguration:
+          EmbeddingModelArn:
+            Fn::Join:
+              - ''
+              - - 'arn:'
+                - Ref: AWS::Partition
+                - ':bedrock:'
+                - Ref: AWS::Region
+                - '::foundation-model/amazon.titan-embed-text-v2:0'
+          EmbeddingModelConfiguration:
+            BedrockEmbeddingModelConfiguration:
+              Dimensions: 1024
+              EmbeddingDataType: FLOAT32
+      Name: KBSraKnowledgeBase3BED8F10
+      RoleArn:
+        Fn::GetAtt:
+          - KBRole3341C7BD
+          - Arn
+      StorageConfiguration:
+        S3VectorsConfiguration:
+          IndexArn:
+            Fn::GetAtt:
+              - VectorIndex07C2340B
+              - IndexArn
+        Type: S3_VECTORS
+    DependsOn:
+      - KBRoleDefaultPolicy4D62C5B0
+      - KBRole3341C7BD
+      - VectorIndex07C2340B
+    UpdateReplacePolicy: Delete
+    DeletionPolicy: Delete
+  DataSource152DC04E:
+    Type: AWS::Bedrock::DataSource
+    Properties:
+      DataSourceConfiguration:
+        S3Configuration:
+          BucketArn:
+            Fn::GetAtt:
+              - ContentContentBucket99436289
+              - Arn
+          InclusionPrefixes:
+            - content/
+        Type: S3
+      KnowledgeBaseId:
+        Fn::GetAtt:
+          - KnowledgeBaseMyCfnKnowledgeBaseB201D483
+          - KnowledgeBaseId
+      Name: s3-ds5c9897a-sraknowletasource-2c0fdbc1
+      VectorIngestionConfiguration:
+        ChunkingConfiguration:
+          ChunkingStrategy: SEMANTIC
+          SemanticChunkingConfiguration:
+            BreakpointPercentileThreshold: 95
+            BufferSize: 0
+            MaxTokens: 300
+  GuardrailGuardrailEncryptionKey1BD44041:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: KMS key for SRA Knowledge Base Guardrail encryption
+      EnableKeyRotation: true
+      KeyPolicy:
+        Statement:
+          - Action: kms:*
+            Effect: Allow
+            Principal:
+              AWS:
+                Fn::Join:
+                  - ''
+                  - - 'arn:'
+                    - Ref: AWS::Partition
+                    - ':iam::'
+                    - Ref: AWS::AccountId
+                    - ':root'
+            Resource: '*'
+          - Action:
+              - kms:CreateGrant
+              - kms:Decrypt
+              - kms:DescribeKey
+              - kms:GenerateDataKey
+            Condition:
+              StringEquals:
+                aws:SourceAccount:
+                  Ref: AWS::AccountId
+              ArnLike:
+                aws:SourceArn:
+                  Fn::Join:
+                    - ''
+                    - - 'arn:'
+                      - Ref: AWS::Partition
+                      - ':bedrock:'
+                      - Ref: AWS::Region
+                      - ':'
+                      - Ref: AWS::AccountId
+                      - ':guardrail/*'
+            Effect: Allow
+            Principal:
+              Service: bedrock.amazonaws.com
+            Resource: '*'
+            Sid: AllowBedrockGuardrail
+        Version: '2012-10-17'
+    UpdateReplacePolicy: Retain
+    DeletionPolicy: RetainExceptOnCreate
+  GuardrailA5094A7B:
+    Type: AWS::Bedrock::Guardrail
+    Properties:
+      BlockedInputMessaging: Your request was blocked by content filters.
+      BlockedOutputsMessaging: The response was blocked by content filters.
+      ContentPolicyConfig:
+        FiltersConfig:
+          - InputStrength: HIGH
+            OutputStrength: HIGH
+            Type: HATE
+          - InputStrength: HIGH
+            OutputStrength: HIGH
+            Type: INSULTS
+          - InputStrength: HIGH
+            OutputStrength: HIGH
+            Type: SEXUAL
+          - InputStrength: HIGH
+            OutputStrength: HIGH
+            Type: VIOLENCE
+          - InputStrength: HIGH
+            OutputStrength: HIGH
+            Type: MISCONDUCT
+          - InputStrength: HIGH
+            OutputStrength: NONE
+            Type: PROMPT_ATTACK
+      Description: Guardrail for SRA Knowledge Base following security best practices
+      KmsKeyArn:
+        Fn::GetAtt:
+          - GuardrailGuardrailEncryptionKey1BD44041
+          - Arn
+      Name: SraKnowledgeBase-Guardrail-776480BA
+      SensitiveInformationPolicyConfig:
+        PiiEntitiesConfig:
+          - Action: BLOCK
+            Type: AWS_ACCESS_KEY
+          - Action: BLOCK
+            Type: AWS_SECRET_KEY
+      WordPolicyConfig:
+        ManagedWordListsConfig:
+          - Type: PROFANITY
+  GuardrailGuardrailVersion90D6634E:
+    Type: AWS::Bedrock::GuardrailVersion
+    Properties:
+      Description: 'Config hash: 103000de'
+      GuardrailIdentifier:
+        Fn::GetAtt:
+          - GuardrailA5094A7B
+          - GuardrailArn
+  QueryPolicy510416C3:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Grants permissions to query the SRA Bedrock Knowledge Base for security guidance
+      Path: /
+      PolicyDocument:
+        Statement:
+          - Action: bedrock:Retrieve
+            Effect: Allow
+            Resource:
+              Fn::GetAtt:
+                - KnowledgeBaseMyCfnKnowledgeBaseB201D483
+                - KnowledgeBaseArn
+            Sid: BedrockKnowledgeBaseQuery
+          - Action: bedrock:ApplyGuardrail
+            Effect: Allow
+            Resource:
+              Fn::GetAtt:
+                - GuardrailA5094A7B
+                - GuardrailArn
+            Sid: ApplyGuardrailOnRetrieval
+          - Action: kms:Decrypt
+            Condition:
+              StringLike:
+                kms:ViaService:
+                  Fn::Sub: bedrock.*.${AWS::URLSuffix}
+            Effect: Allow
+            Resource:
+              Fn::GetAtt:
+                - GuardrailGuardrailEncryptionKey1BD44041
+                - Arn
+            Sid: DecryptGuardrailKey
+        Version: '2012-10-17'
+Outputs:
+  SraKnowledgeBaseBucketArn:
+    Description: ARN of the S3 bucket storing knowledge base content.
+    Value:
+      Fn::GetAtt:
+        - ContentContentBucket99436289
+        - Arn
+    Export:
+      Name:
+        Fn::Join:
+          - ''
+          - - Ref: AWS::StackName
+            - '-BucketArn'
+  SraKnowledgeBaseBucketName:
+    Description: Name of the S3 bucket storing knowledge base content.
+    Value:
+      Ref: ContentContentBucket99436289
+    Export:
+      Name:
+        Fn::Join:
+          - ''
+          - - Ref: AWS::StackName
+            - '-BucketName'
+  SraKnowledgeBaseBucketKeyArn:
+    Description: ARN of the KMS key encrypting the knowledge base content bucket.
+    Value:
+      Fn::GetAtt:
+        - ContentContentBucketEncryptionKey33B6A0AE
+        - Arn
+    Export:
+      Name:
+        Fn::Join:
+          - ''
+          - - Ref: AWS::StackName
+            - '-BucketKeyArn'
+  SraKnowledgeBaseId:
+    Description: ID of the Bedrock Knowledge Base
+    Value:
+      Fn::GetAtt:
+        - KnowledgeBaseMyCfnKnowledgeBaseB201D483
+        - KnowledgeBaseId
+    Export:
+      Name:
+        Fn::Join:
+          - ''
+          - - Ref: AWS::StackName
+            - '-KnowledgeBaseId'
+  SraKnowledgeBaseArn:
+    Description: ARN of the Bedrock Knowledge Base
+    Value:
+      Fn::GetAtt:
+        - KnowledgeBaseMyCfnKnowledgeBaseB201D483
+        - KnowledgeBaseArn
+    Export:
+      Name:
+        Fn::Join:
+          - ''
+          - - Ref: AWS::StackName
+            - '-KnowledgeBaseArn'
+  SraDataSourceId:
+    Description: ID of the Knowledge Base data source for the content bucket
+    Value:
+      Fn::GetAtt:
+        - DataSource152DC04E
+        - DataSourceId
+    Export:
+      Name:
+        Fn::Join:
+          - ''
+          - - Ref: AWS::StackName
+            - '-DataSourceId'
+  SraQueryPolicyArn:
+    Description: 'ARN of the managed policy for querying the Knowledge Base: bedrock:Retrieve, and the ApplyGuardrail and kms:Decrypt grants that screen retrieved passages'
+    Value:
+      Ref: QueryPolicy510416C3
+    Export:
+      Name:
+        Fn::Join:
+          - ''
+          - - Ref: AWS::StackName
+            - '-QueryPolicyArn'
+  SraGuardrailId:
+    Description: ID of the Bedrock Guardrail for content filtering
+    Value:
+      Fn::GetAtt:
+        - GuardrailA5094A7B
+        - GuardrailId
+    Export:
+      Name:
+        Fn::Join:
+          - ''
+          - - Ref: AWS::StackName
+            - '-GuardrailId'
+  SraGuardrailArn:
+    Description: ARN of the Bedrock Guardrail for content filtering
+    Value:
+      Fn::GetAtt:
+        - GuardrailA5094A7B
+        - GuardrailArn
+    Export:
+      Name:
+        Fn::Join:
+          - ''
+          - - Ref: AWS::StackName
+            - '-GuardrailArn'
+  SraGuardrailVersion:
+    Description: Version of the Bedrock Guardrail, for the guardrailConfiguration of Retrieve calls
+    Value:
+      Fn::GetAtt:
+        - GuardrailGuardrailVersion90D6634E
+        - Version
+    Export:
+      Name:
+        Fn::Join:
+          - ''
+          - - Ref: AWS::StackName
+            - '-GuardrailVersion'
+  SraGuardrailKeyId:
+    Description: ID of the KMS key the Bedrock Guardrail is encrypted with. The operator role stack takes it as pGuardrailKeyId and grants kms:Decrypt on it to apply the guardrail to retrieved passages
+    Value:
+      Ref: GuardrailGuardrailEncryptionKey1BD44041
+    Export:
+      Name:
+        Fn::Join:
+          - ''
+          - - Ref: AWS::StackName
+            - '-GuardrailKeyId'
+  SraProvenanceParameterName:
+    Description: Name of the SSM parameter carrying the corpus load status, fingerprint and last-load time
+    Value:
+      Fn::Join:
+        - ''
+        - - /sra/
+          - Ref: AWS::StackName
+          - /corpus-provenance
+    Export:
+      Name:
+        Fn::Join:
+          - ''
+          - - Ref: AWS::StackName
+            - '-ProvenanceParameterName'

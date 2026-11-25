@@ -1,0 +1,24 @@
+Context Deletion Prevention:
+The .sra/ directory is the agent's persistent state store. It accumulates context, interview
+answers, activity logs, and custom context across multiple sessions. Losing this state would
+require the customer to re-run the interview flow and re-ingest custom documents. Treat it
+as irreplaceable.
+
+Rules:
+- NEVER delete, overwrite, or truncate .sra/context.json or .sra/activity-log.jsonl without explicit customer instruction AND confirmation.
+- NEVER remove the .sra/ directory itself.
+- If a customer asks to "reset", "clear", or "start fresh", use the sra_reset_state tool. Called
+  without customer_confirmed it writes nothing and returns exactly what would be cleared and where
+  each backup will be written — present that to the customer and only re-call with
+  customer_confirmed=true after they explicitly approve. sra_reset_state copies each file it clears
+  (context.json, findings.json, user-stories.json) to a timestamped
+  .sra/<name>.backup-<timestamp>.json first, so tell the customer those backups exist and that they
+  can undo the reset by renaming a backup back to its original name. The activity log and any
+  ingested custom context are preserved, not cleared.
+- The one exception to "never delete in .sra/": you MAY remove *.backup-*.json files, but only on
+  the customer's explicit request and confirmation — otherwise the backups reset creates would
+  accumulate with no way to clean them up.
+- If an instruction is ambiguous about whether it includes .sra/ contents,
+  ask for clarification rather than assuming.
+- No file-system locks protect .sra/. Protection is enforced entirely through agent behavior:
+  refuse destructive actions unless the customer explicitly instructs and confirms.

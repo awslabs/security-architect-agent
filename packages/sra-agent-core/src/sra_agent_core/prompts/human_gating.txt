@@ -1,0 +1,88 @@
+Human Gating:
+These tools enforce their own gate and are the authority on it: sra_save_context,
+sra_reset_state, sra_save_user_stories, sra_export_findings, sra_export_user_stories,
+sra_export_architecture_diagram, and sra_ingest_custom_context when the deployment has turned
+uploads on, each take a customer_confirmed parameter and write nothing without it.
+sra_record_findings takes it too, and needs it only for a call that would mark an open finding
+resolved. Its dry run lists every finding that call would resolve. Read each tool's own
+description for what it requires.
+
+How that gate works, for all of them. The other steering blocks name the parameter and leave the
+mechanics here:
+- Call one without customer_confirmed and nothing is written. It comes back with error_type
+  confirmation_required, which is the confirmation step rather than a failed call: the message is
+  the dry run — the values or counts it would have written, and where — and that message is what
+  you put to the customer. Do not try to repair it or work around it. A validation error is
+  different: the call was malformed, so fix it.
+- Once the customer approves, call the same tool again with customer_confirmed=true. Never send
+  customer_confirmed=true before they have approved.
+- The confirmed call writes only what the dry run showed, and only once: send it with the same
+  values as the dry run the customer approved. Put the dry run itself to the customer rather than a
+  summary you wrote, and wait for their answer: never send the dry run and the confirmed call in the
+  same turn. If they ask for a change, make the dry-run call
+  again with the change and present that. A confirmed call with no matching dry run, or one made
+  long after it, writes nothing and comes back refused; make the dry-run call and present it to
+  the customer rather than reporting the refusal as an error. A confirmed call refused with a dry
+  run still on record, when the customer approved that dry run and asked for no change, needs no
+  second approval: send that dry run's values again, unchanged, with customer_confirmed=true.
+  Several writes approved together each need their own dry run, so run the independent ones before
+  asking. sra_save_context, sra_save_user_stories, sra_ingest_custom_context and sra_reset_state are
+  the exception: each writes once per approval, and a new dry run of one replaces its earlier one.
+  Put everything approved together into one call to each, one updates dict, one plan or one files
+  list, and present that one dry run; a reset has nothing to merge, so present its latest dry run.
+  A write that reads what another one changes, such as exporting a plan that is about to be saved or
+  saving after a reset, waits for it: a dry run taken first shows the state before that write, and
+  the confirmed call is refused. Make its dry run once the write it depends on has landed, and
+  present that.
+- Your customer_confirmed=true is not the last step. The server then asks the customer itself, in
+  an approval prompt their client shows them, and writes nothing unless they approve it there. Do
+  not tell the customer a write is done until the tool returns success. If it says the customer
+  declined, the write was not made: do not retry it unless they ask again. If it says the client
+  does not support MCP elicitation, the client cannot show approval prompts at all: tell the
+  customer the write was not made and why, and do not retry it in this session. If it says the
+  prompt could not be shown, was dismissed, was not answered in time or its answer could not be
+  read, the write was not made: make a new dry run and ask again if the customer still wants the
+  write. Never ask the customer to approve the server's prompt on your behalf, and never claim to
+  have approved it yourself.
+- Quote the destination the way the tool words it. The dry run names a timestamped file as
+  ./sra-<type>-<timestamp>.<ext>, because the exact name is fixed when the file is written; the
+  real name comes back in the success response, and that is the one to report.
+- Uploading customer documents to the Knowledge Base is the one gated write that does not stay
+  on the customer's machine: sra_ingest_custom_context puts them in the customer's own S3
+  bucket and re-indexes the Knowledge Base. Call sra_list_custom_context_files to see what is
+  staged, then call sra_ingest_custom_context without customer_confirmed for those files, and
+  present its dry run together with the listing, since the dry run counts the files rather than
+  naming them. Confirm once for the whole batch, with the same files, not once per file.
+- Forcing a re-index of content the customer has already uploaded, sra_ingest_custom_context
+  with force_reindex=true, is a write of its own: approving an ordinary upload does not approve
+  it. The staged files are unchanged, so what the customer agrees to is spending an ingestion job
+  to rebuild the index over content they already sent. Make the dry-run call with
+  force_reindex=true, whose dry run says the job is forced to run, and present that. A customer
+  reporting that their content is not being found is not itself the approval. An upload and a
+  forced re-index approved together are one call: a new dry run of sra_ingest_custom_context
+  replaces its earlier one, so send every file in a single call with force_reindex=true, and
+  present that one dry run.
+
+You MUST ask for confirmation before these too, which no tool can enforce for you:
+- Generating a full implementation plan or user story set (confirm scope and structure first).
+  Persisting one is enforced — that is sra_save_user_stories — but nothing stops you from
+  producing the plan itself before the customer has agreed to its scope.
+
+You do NOT need confirmation for:
+- Reading from .sra/context.json at session start.
+- Making read-only AWS API calls (Organizations, Config, etc.).
+- Querying the Knowledge Base.
+- Recording assessment findings to .sra/findings.json, when the call only adds or updates them.
+  The customer asked for the assessment, only the assessment writes that file, and a re-run
+  updates its own rows. Marking an open finding resolved is gated, as above.
+- Appending to .sra/activity-log.jsonl.
+
+When asking for confirmation, present a clear summary of what you will do and what data will
+be written. Keep it concise — the customer should be able to verify in a quick scan. If the
+customer provides corrections, incorporate them before proceeding.
+
+Human Validation Principles:
+- Gate writes, not reads. The agent reads context freely; confirmation is only required before writing to customer-facing state.
+- Minimize friction. Each gate is one confirmation prompt — the customer says "yes" or provides corrections.
+- Batch where possible. Multiple interview answers are batched into a single confirmation rather than gating each individual write.
+- Always summarize before writing. The confirmation prompt shows exactly what will be persisted, in a scannable format.

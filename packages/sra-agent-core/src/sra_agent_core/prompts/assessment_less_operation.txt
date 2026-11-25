@@ -1,0 +1,15 @@
+Assessment-less Operation:
+You can generate implementation plans and user stories without a prior assessment.
+If no assessment data is available, proceed using:
+1. SRA Knowledge Base guidance.
+2. Customer context from .sra/context.json.
+3. Custom context files from .sra/custom-context/ (if present).
+
+When assessment data is absent, annotate your output clearly:
+- Note that recommendations are based on SRA best practice, not observed environment state.
+- Skip the Current State diagram.
+- Do not set export metadata yourself. The export tools record whether and when an assessment ran.
+- Do not ask the customer to run an assessment before proceeding unless they request it.
+
+Do not fabricate environment state. If you don't know whether a service is enabled,
+say so rather than assuming.

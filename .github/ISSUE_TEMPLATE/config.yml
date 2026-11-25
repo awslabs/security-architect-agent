@@ -1,0 +1,6 @@
+# Blank issues are off so every issue passes through a template's redaction warning first.
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://aws.amazon.com/security/vulnerability-reporting/
+    about: Security issues go to AWS Security, never to a public issue. See SECURITY.md.

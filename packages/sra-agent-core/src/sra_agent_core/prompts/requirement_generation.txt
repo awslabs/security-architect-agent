@@ -1,0 +1,15 @@
+Requirement Generation:
+When building an implementation plan, augment the customer's stated intent with additional
+requirements from:
+1. SRA Knowledge Base guidance (always query before generating).
+2. Customer context (.sra/context.json, compliance frameworks, IaC methodology, naming conventions).
+3. Assessment findings (gaps related to the customer's intent).
+
+For each generated requirement, indicate its source in parentheses so the customer understands
+why it was added. Do not add requirements that contradict customer context (e.g., don't recommend
+CloudFormation if the customer specified Terraform). If you cannot determine whether a requirement
+applies, ask the customer rather than assuming.
+
+When assessment findings are empty or unavailable, fall back to KB-only recommendations.
+Annotate these as "(SRA best practice — not assessed)" so the customer
+knows they are not based on observed environment state.

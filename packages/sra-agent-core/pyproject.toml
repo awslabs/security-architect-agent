@@ -1,0 +1,124 @@
+# [build-system], requires-python, dependencies and optional-dependencies are read by
+# standard build frontends (uv, pip, build) for the public git install. The internal
+# build reads its dependencies from a separate manifest and never consults them.
+# The two must be edited together; a test in the internal build fails when they disagree.
+[build-system]
+requires = ["setuptools>=84.1,<85"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sra-agent-core"
+version = "1.0.0"
+description = "Tools for Security Architect Agent for AWS: assesses an AWS organization against the AWS Security Reference Architecture"
+readme = "README.md"
+# PEP 639 license-files paths cannot leave the package, so LICENSE and NOTICE are copied here.
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.12"
+# Same major-version bounds as the internal build manifest's dependencies.
+dependencies = [
+    "boto3>=1,<2",
+    "strands-agents>=1,<2",
+    "typing_extensions>=4,<5",
+]
+
+[project.optional-dependencies]
+# What `pytest` in a public clone needs: the internal build manifest's test dependencies, minus
+# lint/format/doc tooling.
+# pytest-cov: [tool.pytest.ini_options] addopts passes --cov.
+# setuptools: test_packaging.py imports setuptools.build_meta, and [build-system].requires does
+# not reach the venv pytest runs in. Keep its range equal to [build-system].requires.
+# packaging: test_packaging.py parses requirements with it.
+# The setuptools and packaging caps also exclude a later security release until raised.
+test = [
+    "pytest>=8,<9",
+    "pytest-cov>=4,<5",
+    "moto>=5,<6",
+    "jsonschema>=4,<5",
+    "setuptools>=84.1,<85",
+    "packaging>=25,<27",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+# prompts/__init__.py and checks/_registry.py read their data files via Path(__file__).parent
+# at import, so the package cannot run from a zip. Only egg installs honour this; pip and uv
+# always unpack wheels, so it is a statement of fact rather than something the public install
+# path depends on.
+zip-safe = false
+
+[tool.setuptools.packages.find]
+where = ["src"]
+exclude = ["test"]
+
+[tool.setuptools.package-data]
+sra_agent_core = ["py.typed", "prompts/*.txt", "checks/*.json"]
+
+# html and xml write to coverage.py's default paths (htmlcov/, coverage.xml); the internal build
+# sets them in setup.cfg's [coverage:html] and [coverage:xml].
+[tool.pytest.ini_options]
+xfail_strict = true
+addopts = [
+    "--verbose",
+    "--ignore=build/private",
+    "--cov=sra_agent_core",
+    "--cov=scripts",
+    # --cov-branch reaches every subprocess through the environment, including ones started
+    # outside the package root that find no coverage config.
+    "--cov-branch",
+    "--cov-report=term-missing",
+    "--cov-report=html",
+    "--cov-report=xml",
+    # show the slowest 5 tests at the end
+    "--durations=5",
+    "--color=yes",
+    "--cov-fail-under=85",
+]
+testpaths = ["test"]
+
+[tool.coverage.run]
+branch = true
+parallel = true
+source = ["sra_agent_core", "scripts"]
+
+[tool.coverage.paths]
+source = ["src/sra_agent_core", "*/site-packages/sra_agent_core"]
+scripts = ["scripts", "*/scripts"]
+
+[tool.black]
+line-length = 100
+# Pins black's target to the build interpreter instead of inferring it from requires-python.
+target-version = ["py312"]
+
+[tool.isort]
+known_first_party = ["sra_agent_core"]
+
+# required for compatibility with black:
+profile = "black"
+
+# To maintain consistency with other settings
+line_length = 100
+
+[tool.mypy]
+# See https://mypy.readthedocs.io/en/latest/config_file.html for more mypy options.
+
+# Enables the type-checker on the interior of functions without type annotations.
+check_untyped_defs = true
+
+# Displaying specific error codes makes it easier to silence specific errors
+# See also https://mypy.readthedocs.io/en/latest/error_codes.html
+show_error_codes = true
+
+# Show source code snippets and location markers in error messages
+pretty = true
+
+# Flag a `# type: ignore` that no longer suppresses anything, so stale suppressions are
+# removed as the code (or a dependency's stubs) improves rather than lingering as noise.
+warn_unused_ignores = true
+
+# boto3/botocore ship no type stubs, so importing them is an unavoidable missing-import
+# error. This is scoped to those modules rather than set globally.
+[[tool.mypy.overrides]]
+module = ["boto3.*", "botocore.*"]
+ignore_missing_imports = true
+

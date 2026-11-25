@@ -1,59 +1,64 @@
-# Contributing Guidelines
+# Contributing
 
-Thank you for your interest in contributing to our project. Whether it's a bug report, new feature, correction, or additional
-documentation, we greatly value feedback and contributions from our community.
+Bug reports, fixes and improvements are welcome. Please read how pull requests are handled first,
+because it is not the usual flow.
 
-Please read through this document before submitting any issues or pull requests to ensure we have all the necessary
-information to effectively respond to your bug report or contribution.
+## How pull requests are handled
 
+This repository is published from a source tree maintained elsewhere. Each release replaces the
+published tree with a fresh snapshot that has no commit history, so a pull request merged here would
+be overwritten by the next release. Accepted changes are therefore ported rather than merged:
 
-## Reporting Bugs/Feature Requests
+1. A maintainer reviews the pull request here, in the open, as normal.
+2. If it is accepted, the change is ported into the source tree and you are credited in
+   [CONTRIBUTORS.md](CONTRIBUTORS.md).
+3. The pull request is **closed, not merged**, with a comment naming the release the change will ship
+   in. A closed pull request with that comment has been accepted.
+4. The change appears here when that release is published.
 
-We welcome you to use the GitHub issue tracker to report bugs or suggest features.
+**A maintainer responds to each pull request within 5 business days.** That includes approving the
+CI run of a first-time contributor, which does not start until a maintainer approves it.
+Business days are Monday to Friday, US Eastern time, excluding US public holidays.
 
-When filing an issue, please check existing open, or recently closed, issues to make sure somebody else hasn't already
-reported the issue. Please try to include as much information as you can. Details like these are incredibly useful:
+**Turnaround follows the release cadence, not review speed.** Releases ship as needed, with no fixed
+schedule, and an accepted change ships with the next one however quickly it was reviewed.
 
-* A reproducible test case or series of steps
-* The version of our code being used
-* Any modifications you've made relevant to the bug
-* Anything unusual about your environment or deployment
+## Before you open one
 
+- For anything larger than a small fix, open an issue first so the approach can be agreed before you
+  write it.
+- Run the test suite of each package you changed, twice: in `packages/<package>`, run
+  `uv run --python 3.12 --extra test pytest -q`. The second run catches tests that only pass on a
+  clean directory.
+- Under `uv`, `packages/sra-agent-mcp` takes `sra-agent-core` from the sibling
+  `packages/sra-agent-core` directory of your checkout (`[tool.uv.sources]` in its
+  `pyproject.toml`), so a change to Core is visible to the MCP tests without a tag or a reinstall.
+  `pip` ignores that table and installs Core from the tagged URL in `dependencies`, so use `uv run`
+  when a change spans both packages.
+- Pull requests run both packages' test suites with that same command, on Linux, macOS and Windows
+  with each Python version in `.github/workflows/test.yml`. Each combination reports as its own
+  check. A first-time contributor's run starts once a maintainer approves it. The workflow has
+  read-only access and no secrets or AWS credentials. A red check is something to fix before review.
+- A second check scans the files the pull request changes with detect-secrets, and fails on a
+  secret the pull request adds. AWS's documented example access keys are allowed, so use those in
+  tests and docs.
+- Keep real account IDs, ARNs and output from assessments of real organizations out of tests,
+  fixtures and the pull request description.
 
-## Contributing via Pull Requests
-Contributions via pull requests are much appreciated. Before sending us a pull request, please ensure that:
-
-1. You are working against the latest source on the *main* branch.
-2. You check existing open, and recently merged, pull requests to make sure someone else hasn't addressed the problem already.
-3. You open an issue to discuss any significant work - we would hate for your time to be wasted.
-
-To send us a pull request, please:
-
-1. Fork the repository.
-2. Modify the source; please focus on the specific change you are contributing. If you also reformat all the code, it will be hard for us to focus on your change.
-3. Ensure local tests pass.
-4. Commit to your fork using clear commit messages.
-5. Send us a pull request, answering any default questions in the pull request interface.
-6. Pay attention to any automated CI failures reported in the pull request, and stay involved in the conversation.
-
-GitHub provides additional document on [forking a repository](https://help.github.com/articles/fork-a-repo/) and
-[creating a pull request](https://help.github.com/articles/creating-a-pull-request/).
-
-
-## Finding contributions to work on
-Looking at the existing issues is a great way to find something to contribute on. As our projects, by default, use the default GitHub issue labels (enhancement/bug/duplicate/help wanted/invalid/question/wontfix), looking at any 'help wanted' issues is a great place to start.
-
-
-## Code of Conduct
-This project has adopted the [Amazon Open Source Code of Conduct](https://aws.github.io/code-of-conduct).
-For more information see the [Code of Conduct FAQ](https://aws.github.io/code-of-conduct-faq) or contact
-opensource-codeofconduct@amazon.com with any additional questions or comments.
-
-
-## Security issue notifications
-If you discover a potential security issue in this project we ask that you notify AWS/Amazon Security via our [vulnerability reporting page](http://aws.amazon.com/security/vulnerability-reporting/). Please do **not** create a public github issue.
-
+Security issues do not go through pull requests or issues. See [SECURITY.md](SECURITY.md).
 
 ## Licensing
 
-See the [LICENSE](LICENSE) file for our project's licensing. We will ask you to confirm the licensing of your contribution.
+This project is licensed under the [Apache License, Version 2.0](LICENSE). There is no contributor
+license agreement to sign. The pull request template carries one sentence confirming that your
+contribution can be used, modified, copied and redistributed under the terms of our choice; opening
+the pull request with that sentence in place is the confirmation.
+
+Contributors keep the copyright in what they write. If you want that recorded, add a
+`Portions Copyright <year> <you or your employer>` line to [NOTICE](NOTICE) in the same pull
+request rather than a header on individual files, so the attribution stays in one place. Your
+line in [CONTRIBUTORS.md](CONTRIBUTORS.md) is added when the change is ported.
+
+## Code of conduct
+
+This project has adopted the [Amazon Open Source Code of Conduct](https://aws.github.io/code-of-conduct).
